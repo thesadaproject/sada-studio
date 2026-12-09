@@ -3,6 +3,7 @@ import type { CalibrationView, CaptureSettings, CaptureView } from "@core/captur
 import type { AudioSettings } from "@core/sources/types";
 import { ControlSettings } from "../components/ControlSettings";
 import { LanguageSettings } from "../components/LanguageSettings";
+import { ModeSettings } from "../components/ModeSettings";
 import { IpCameraSettings } from "./IpCameraSettings";
 import { CalibrationWizard, DelayStepper } from "./SyncControls";
 import type { Prefs } from "../prefs";
@@ -190,6 +191,7 @@ export function SettingsPanel({
           )}
 
           <LanguageSettings />
+          <ModeSettings locked={locked} defaultInstance={prefs.instance} />
           <ControlSettings />
         </div>
         <div className="mt-4 flex justify-end">

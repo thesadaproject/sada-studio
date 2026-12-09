@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isDesktopSourceId, isResourcePath, parseBrowserSourceUrl, parseOverlay, parseRegieCommand } from "../src/main/ipc-guards";
+import { isDesktopSourceId, isResourcePath, parseBrowserSourceUrl, parseOverlay, parseReceiverActivation, parseRegieCommand } from "../src/main/ipc-guards";
 
 describe("isResourcePath", () => {
   it.each(["/api/v1/live/studio/whip/sess-1", "/api/v1/studio/setup/whep/abc-123"])("accepts %s", (p) => {
@@ -73,5 +73,46 @@ describe("isDesktopSourceId", () => {
   });
   it.each(["", "screen", "file:///x", "window:../../x", "screen:0:0\n", "x".repeat(100), `window:${"1".repeat(80)}`, null, 3, { id: "screen:0:0" }])("refuses %j", (id) => {
     expect(isDesktopSourceId(id)).toBe(false);
+  });
+});
+
+describe("parseReceiverActivation", () => {
+  it("normalizes manual addresses with pairing rules and allows LAN http origins for discovered studios", () => {
+    expect(parseReceiverActivation({ baseUrl: "console.sadakhutbah.org/extra", displayId: 2 })).toEqual({
+      baseUrl: "https://console.sadakhutbah.org",
+      hint: null,
+      displayId: 2,
+    });
+    expect(parseReceiverActivation({ baseUrl: "http://127.0.0.1:8090", hint: "dev" })).toEqual({
+      baseUrl: "http://127.0.0.1:8090",
+      hint: "dev",
+      displayId: null,
+    });
+    expect(
+      parseReceiverActivation({
+        baseUrl: "http://192.168.1.30:8090/",
+        hint: "mosquee-1",
+        displayId: null,
+        discovered: true,
+      }),
+    ).toEqual({
+      baseUrl: "http://192.168.1.30:8090",
+      hint: "mosquee-1",
+      displayId: null,
+    });
+  });
+
+  it.each([
+    null,
+    42,
+    [],
+    {},
+    { baseUrl: "" },
+    { baseUrl: "http://remote.example.org" },
+    { baseUrl: "ftp://192.168.1.1", discovered: true },
+    { baseUrl: "https://console.sadakhutbah.org", hint: "Bad Slug" },
+    { baseUrl: "https://console.sadakhutbah.org", displayId: 1.5 },
+  ])("refuses %j", (v) => {
+    expect(() => parseReceiverActivation(v)).toThrow();
   });
 });

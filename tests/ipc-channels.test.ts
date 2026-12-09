@@ -1,10 +1,10 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { CONTROL_EVENT_CHANNELS, CONTROL_INVOKE_CHANNELS, CONTROL_SEND_CHANNELS, SOURCE_EVENT_CHANNELS, SOURCE_INVOKE_CHANNELS, SOURCE_SEND_CHANNELS } from "../src/main/ipc-guards";
+import { CONTROL_EVENT_CHANNELS, CONTROL_INVOKE_CHANNELS, CONTROL_SEND_CHANNELS, RECEIVER_EVENT_CHANNELS, RECEIVER_INVOKE_CHANNELS, SOURCE_EVENT_CHANNELS, SOURCE_INVOKE_CHANNELS, SOURCE_SEND_CHANNELS } from "../src/main/ipc-guards";
 
 const read = (p: string) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
 const preload = read("src/preload/index.ts");
-const mainFiles = ["src/main/ipc.ts", "src/main/sources.ts", "src/main/projector.ts", "src/main/control.ts", "src/main/locale.ts"].map(read).join("\n");
+const mainFiles = ["src/main/ipc.ts", "src/main/sources.ts", "src/main/projector.ts", "src/main/control.ts", "src/main/locale.ts", "src/main/receiver.ts"].map(read).join("\n");
 
 const all = (re: RegExp, text: string) => [...text.matchAll(re)].map((m) => m[1]!);
 
@@ -22,8 +22,8 @@ describe("IPC channel whitelist", () => {
     const handled = new Set(all(/ipcMain\.(?:handle|on)\("([^"]+)"/g, mainFiles));
     // `handle("sources:...")` helper of sources.ts registers through ipcMain.handle.
     for (const c of all(/\bhandle\("(sources:[^"]+)"/g, mainFiles)) handled.add(c);
-    // Same for the `handle<T>("control:...")` helper of control.ts.
-    for (const c of all(/\bhandle(?:<[^>]*>)?\("(control:[^"]+)"/g, mainFiles)) handled.add(c);
+    // Same for the `handle<T>("control:...")` helper of control.ts and `handle("receiver:...")` of receiver.ts.
+    for (const c of all(/\bhandle(?:<[^>]*>)?\("((?:control|receiver):[^"]+)"/g, mainFiles)) handled.add(c);
     for (const c of [...all(/ipcRenderer\.invoke\("([^"]+)"/g, preload), ...all(/ipcRenderer\.send\("([^"]+)"/g, preload)]) {
       expect(handled.has(c), `no handler for ${c}`).toBe(true);
     }
@@ -56,5 +56,18 @@ describe("IPC channel whitelist", () => {
     expect(sources).toMatch(/fromMain\(e\)/);
     // Frames go to the application window only, never to every window.
     expect(sources).not.toMatch(/getAllWindows/);
+  });
+
+  it("exposes the receiver channels in the preload, checks the sender, and never broadcasts to every window", () => {
+    expect(new Set(all(/ipcRenderer\.invoke\("(receiver:[^"]+)"/g, preload))).toEqual(new Set(RECEIVER_INVOKE_CHANNELS));
+    expect(new Set(all(/ipcRenderer\.(?:on|removeListener)\("(receiver:[^"]+)"/g, preload))).toEqual(new Set(RECEIVER_EVENT_CHANNELS));
+    const receiver = read("src/main/receiver.ts");
+    const handled = new Set([
+      ...all(/\bhandle(?:<[^>]*>)?\("(receiver:[^"]+)"/g, receiver),
+      ...all(/ipcMain\.handle\("(receiver:[^"]+)"/g, receiver),
+    ]);
+    expect(handled).toEqual(new Set(RECEIVER_INVOKE_CHANNELS));
+    expect(receiver).toMatch(/fromMain\(e\)/);
+    expect(receiver).not.toMatch(/getAllWindows/);
   });
 });

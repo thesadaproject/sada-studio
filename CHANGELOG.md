@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.0](https://github.com/thesadaproject/sada-studio/compare/v0.6.1...v0.7.0) (2026-12-09)
+
+
+### Features
+
+* **screen:** receiver mode, LAN discovery and one-click screen approval ([#40](https://github.com/thesadaproject/sada-studio/issues/40)) ([77fbec1](https://github.com/thesadaproject/sada-studio/commit/77fbec12db447451e661a51d34e0fa5fc5a97925))
+
 ## [0.6.1](https://github.com/thesadaproject/sada-studio/compare/v0.6.0...v0.6.1) (2026-11-27)
 
 

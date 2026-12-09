@@ -1,5 +1,8 @@
+import { normalizeBaseUrl } from "../core/api/sada-api";
 import type { OverlayCorner, OverlayKind, TransitionMode } from "../core/api/types";
+import { ApiError } from "../core/errors";
 import { t } from "../core/messages";
+import { isValidMosqueSlug, normalizeHttpBaseUrl } from "../core/receiver/discovery";
 import { validateBrowserSourceUrl } from "../core/sources/browser-source";
 
 /** Validation of what the renderer sends over IPC: the main process holds the device secret, so it trusts nothing. */
@@ -90,6 +93,45 @@ export function parseBrowserSourceUrl(v: unknown): string {
 export function isDesktopSourceId(v: unknown): v is string {
   return typeof v === "string" && /^(screen|window):[\w.:-]{1,60}$/.test(v);
 }
+
+/**
+ * Validates a receiver activation payload from the local UI.
+ * Manual entry reuses `normalizeBaseUrl` (same rules and error messages as Studio pairing);
+ * entries chosen from LAN `_sada._tcp` discovery allow any validated `http(s)` origin.
+ */
+export function parseReceiverActivation(v: unknown): { baseUrl: string; hint: string | null; displayId: number | null } {
+  if (!v || typeof v !== "object" || Array.isArray(v)) throw new ApiError(0, t("ipc.invalidReceiver"));
+  const r = v as Record<string, unknown>;
+  if (typeof r.baseUrl !== "string") throw new ApiError(0, t("api.addressMissing"));
+  let baseUrl: string;
+  if (r.discovered === true) {
+    const parsed = normalizeHttpBaseUrl(r.baseUrl);
+    if (!parsed) throw new ApiError(0, t("api.addressInvalid"));
+    baseUrl = parsed;
+  } else {
+    baseUrl = normalizeBaseUrl(r.baseUrl);
+  }
+  if (r.hint !== undefined && r.hint !== null && r.hint !== "" && !isValidMosqueSlug(r.hint)) {
+    throw new ApiError(0, t("ipc.invalidReceiver"));
+  }
+  const hint = isValidMosqueSlug(r.hint) ? r.hint : null;
+  if (r.displayId !== undefined && r.displayId !== null && (typeof r.displayId !== "number" || !Number.isInteger(r.displayId))) {
+    throw new ApiError(0, t("ipc.invalidReceiver"));
+  }
+  const displayId = typeof r.displayId === "number" ? r.displayId : null;
+  return { baseUrl, hint, displayId };
+}
+
+/** Channels of receiver mode configuration and LAN `_sada._tcp` discovery. */
+export const RECEIVER_INVOKE_CHANNELS = [
+  "receiver:get",
+  "receiver:displays",
+  "receiver:activate",
+  "receiver:switch-to-studio",
+  "receiver:discover-start",
+  "receiver:discover-stop",
+] as const;
+export const RECEIVER_EVENT_CHANNELS = ["receiver:discovery"] as const;
 
 /** Channels of the shortcuts and the local control API: the settings view, and the window answering the requests. */
 export const CONTROL_INVOKE_CHANNELS = ["control:get", "control:set-shortcut", "control:set-api", "control:regenerate-token", "control:copy-token"] as const;

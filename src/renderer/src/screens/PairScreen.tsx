@@ -1,16 +1,19 @@
 import { useState, type FormEvent } from "react";
 import { formatCountdown } from "@core/kiosk/format";
+import type { AppMode } from "@core/receiver/mode";
 import type { KioskSnapshot } from "@shared/ipc";
+import { ModeChoiceGroup, ReceiverSetupForm } from "../components/ReceiverSetupForm";
 import { useNow } from "../hooks";
 import { loadPrefs, savePrefs } from "../prefs";
 import { fill, str } from "../strings";
 import { Brand, Btn, ErrorBox, Field, inputClass } from "../ui";
 
-/** First launch (or device removed): the instance address, then a large code to type in the console. */
+/** First launch (or device removed): choose Studio or Receiver mode; in Studio mode, pair with a code. */
 export function PairScreen({ kiosk }: { kiosk: KioskSnapshot }) {
   const t = str.pair;
   const pairing = kiosk.phase === "pairing" ? kiosk.pairing : null;
   const now = useNow(pairing !== null);
+  const [mode, setMode] = useState<AppMode>("studio");
   const [instance, setInstance] = useState(() => kiosk.baseUrl || loadPrefs().instance);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -31,11 +34,17 @@ export function PairScreen({ kiosk }: { kiosk: KioskSnapshot }) {
         <div className="mb-5 text-center">
           <Brand />
           <p className="m-0 font-serif text-[2rem] leading-none text-deeper">
-            {str.app.name} <span className="text-green">{str.app.studio}</span>
+            {str.app.name}{" "}
+            <span className="text-green">{!pairing && mode === "receiver" ? str.receiver.badge : str.app.studio}</span>
           </p>
         </div>
         <section className="rounded-[10px] border border-line bg-white p-6.5">
-          {kiosk.notice && (
+          {!pairing && (
+            <div className="mb-5 border-b border-line pb-5">
+              <ModeChoiceGroup value={mode} onChange={setMode} />
+            </div>
+          )}
+          {kiosk.notice && mode === "studio" && (
             <div className="mb-4">
               <ErrorBox>
                 {kiosk.phase === "revoked" && <strong className="block">{t.revokedTitle}</strong>}
@@ -62,6 +71,8 @@ export function PairScreen({ kiosk }: { kiosk: KioskSnapshot }) {
                 </Btn>
               </div>
             </div>
+          ) : mode === "receiver" ? (
+            <ReceiverSetupForm fallbackInstance={instance} />
           ) : (
             <form onSubmit={submit}>
               <h1 className="mb-1 font-serif text-[1.55rem] font-normal text-deeper">{t.title}</h1>

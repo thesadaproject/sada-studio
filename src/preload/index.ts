@@ -3,6 +3,7 @@ import type { CaptureView } from "../core/capture/settings";
 import type { BrowserSourceFrame, BrowserSourceStatus } from "../core/sources/types";
 import type { ControlRequest, ControlResult } from "../core/control/actions";
 import type { LocaleView } from "../core/locale";
+import type { DiscoverySnapshot } from "../core/receiver/discovery";
 import type { CaptureMedia, KioskSnapshot, StudioBridge } from "../shared/ipc";
 
 const bridge: StudioBridge = {
@@ -13,6 +14,19 @@ const bridge: StudioBridge = {
       const listener = (_e: unknown, v: LocaleView) => cb(v);
       ipcRenderer.on("locale:changed", listener);
       return () => void ipcRenderer.removeListener("locale:changed", listener);
+    },
+  },
+  receiver: {
+    get: () => ipcRenderer.invoke("receiver:get"),
+    displays: () => ipcRenderer.invoke("receiver:displays"),
+    activate: (input) => ipcRenderer.invoke("receiver:activate", input),
+    switchToStudio: () => ipcRenderer.invoke("receiver:switch-to-studio"),
+    startDiscovery: () => ipcRenderer.invoke("receiver:discover-start"),
+    stopDiscovery: () => ipcRenderer.invoke("receiver:discover-stop"),
+    onDiscovery: (cb) => {
+      const listener = (_e: unknown, s: DiscoverySnapshot) => cb(s);
+      ipcRenderer.on("receiver:discovery", listener);
+      return () => void ipcRenderer.removeListener("receiver:discovery", listener);
     },
   },
   control: {
@@ -123,6 +137,16 @@ const bridge: StudioBridge = {
     dismissConflict: () => ipcRenderer.invoke("kiosk:dismiss-conflict"),
     report: (r) => ipcRenderer.send("kiosk:report", r),
     windowsFacts: () => ipcRenderer.invoke("kiosk:windows-facts"),
+  },
+  screenApproval: {
+    get: () => ipcRenderer.invoke("screen-approval:get"),
+    onPending: (cb) => {
+      const listener = (_e: unknown, pending: Parameters<typeof cb>[0]) => cb(pending);
+      ipcRenderer.on("screen-approval:pending", listener);
+      return () => void ipcRenderer.removeListener("screen-approval:pending", listener);
+    },
+    approve: (id) => ipcRenderer.invoke("screen-approval:approve", id),
+    reject: (id) => ipcRenderer.invoke("screen-approval:reject", id),
   },
   whipOffer: (sdp) => ipcRenderer.invoke("studio:whip-offer", sdp),
   whipPatch: (resource, fragment) => ipcRenderer.invoke("studio:whip-patch", resource, fragment),

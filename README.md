@@ -43,7 +43,24 @@ It replaces OBS for mosques that use the hosted version of Sadā: nothing to con
   camera; the sound of both is mixed with the microphone, with a volume per source.
 - **Shortcuts and Stream Deck**: global keyboard shortcuts and a local control API (see
   [Remote control](#remote-control-shortcuts-and-stream-deck)).
+- **Receiver mode (Sada Screen)**: turn a mini-PC plugged into a TV inside the mosque into an unattended,
+  read-only full-screen display of the live stream and prayer times (see [Receiver mode](#receiver-mode-sada-screen)).
 - **Automatic updates**, never during a live nor just before a slot.
+
+## Receiver mode (Sada Screen)
+
+A mosque can run the same installer on a dedicated mini-PC connected to a TV (women's room, overflow hall,
+entrance) to display the live stream without operating a browser:
+
+- Choose **Receiver** on the first-launch screen (or later in **Settings**), pick the display, and select a
+  paired Sadā Studio discovered automatically on the local network (`_sada._tcp`) or enter the instance address.
+- The app opens `<instance>/ecran` in a borderless full-screen window with autoplay enabled, prevents display
+  sleep, starts automatically at login, locks navigation to the instance origin, shows a local offline screen
+  and retries with backoff on network or renderer failures, and keeps automatic updates active.
+- Nothing of the broadcasting pipeline runs in receiver mode (no camera/microphone capture, WHIP session,
+  studio heartbeat or local control API); pairing happens directly inside `/ecran` with a read-only screen code.
+- Because receivers run unattended, leaving receiver mode or changing the server address/display requires
+  pressing `Ctrl+Shift+R` (`Cmd+Shift+R` on macOS) and confirming.
 
 ## Remote control: shortcuts and Stream Deck
 

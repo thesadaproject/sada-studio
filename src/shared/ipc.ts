@@ -5,6 +5,7 @@ import type {
   TransitionResponse,
   OverlayKind,
   OverlayUpdateResponse,
+  PendingScreen,
   RegieData,
   ScreenFetch,
   SetupState,
@@ -20,6 +21,8 @@ import type { LocaleChoice, LocaleView } from "../core/locale";
 import type { ControlView } from "../core/control/settings";
 import type { ScreenAudioSupport } from "../core/sources/screen-audio";
 import type { BrowserSourceFrame, BrowserSourceStatus, DesktopSourceInfo, ScreenAccess } from "../core/sources/types";
+import type { DiscoverySnapshot } from "../core/receiver/discovery";
+import type { ReceiverConfig } from "../core/receiver/mode";
 
 /** A filled template page to render (see `src/main/screen-render.ts`). */
 export interface ScreenRenderRequest {
@@ -132,6 +135,13 @@ export interface ControlBridge {
   onRequest(handler: (request: ControlRequest) => Promise<ControlResult> | ControlResult): () => void;
 }
 
+export interface ScreenApprovalBridge {
+  get(): Promise<IpcResult<PendingScreen[]>>;
+  onPending(cb: (pending: PendingScreen[]) => void): () => void;
+  approve(id: string): Promise<IpcResult<null>>;
+  reject(id: string): Promise<IpcResult<null>>;
+}
+
 /** What the main process exposes to the UI (`window.studio`). */
 /** Interface language: the choice is saved by the main process, which applies it and tells every window. */
 export interface LocaleBridge {
@@ -140,8 +150,28 @@ export interface LocaleBridge {
   onChange(cb: (v: LocaleView) => void): () => void;
 }
 
+export interface ReceiverActivateInput {
+  baseUrl: string;
+  hint?: string | null;
+  displayId?: number | null;
+  /** True when selected from LAN `_sada._tcp` discovery (accepts LAN `http://` base URLs). */
+  discovered?: boolean;
+}
+
+/** Receiver mode configuration, display choice and `_sada._tcp` LAN auto-discovery. */
+export interface ReceiverBridge {
+  get(): Promise<ReceiverConfig>;
+  displays(): Promise<ProjectorDisplay[]>;
+  activate(input: ReceiverActivateInput): Promise<IpcResult<ReceiverConfig>>;
+  switchToStudio(): Promise<IpcResult<ReceiverConfig>>;
+  startDiscovery(): Promise<IpcResult<DiscoverySnapshot>>;
+  stopDiscovery(): Promise<IpcResult<null>>;
+  onDiscovery(cb: (s: DiscoverySnapshot) => void): () => void;
+}
+
 export interface StudioBridge {
   locale: LocaleBridge;
+  receiver: ReceiverBridge;
   control: ControlBridge;
   capture: CaptureBridge;
   sources: SourcesBridge;
@@ -172,6 +202,7 @@ export interface StudioBridge {
     report(r: ClientReport): void;
     windowsFacts(): Promise<WindowsFacts | null>;
   };
+  screenApproval: ScreenApprovalBridge;
   whipOffer(sdp: string): Promise<IpcResult<{ answer: string; resource: string }>>;
   whipPatch(resource: string, fragment: string): Promise<IpcResult<null>>;
   whipClose(resource: string): Promise<IpcResult<null>>;

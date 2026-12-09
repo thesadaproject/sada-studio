@@ -3,12 +3,17 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { backoffDelay } from "../core/kiosk/backoff";
 import { quitSystemLabel, t } from "../core/messages";
+import { decideStartupMode, type AppMode } from "../core/receiver/mode";
 import { registerControl } from "./control";
 import { registerLocale } from "./locale";
 import { registerProjector } from "./projector";
+import { createReceiverRuntime, registerReceiverIpc, type ReceiverRuntime } from "./receiver";
+import { ReceiverStore } from "./receiver-store";
 import { registerSources } from "./sources";
 import { registerIpc, type Kiosk } from "./ipc";
 import { log } from "./log";
+import { startDiscoveryAdvertiser, type DiscoveryAdvertiser } from "./discovery-advertise";
+import { registerScreenApproval } from "./screen-approval";
 
 // Identity first: the name shown in the Dock, the menu bar, the task bar and the About box must be ours, also in development.
 // In development, keep the data directory the name used to give (the installed app has its own), so that tests never share
@@ -33,12 +38,19 @@ if (!app.requestSingleInstanceLock()) {
   process.exit(0);
 }
 
+// Read persisted operating mode early, before `ready`: autoplay without gesture is enabled ONLY in receiver mode.
+const receiverStore = new ReceiverStore(app.getPath("userData"));
+const startup = decideStartupMode(receiverStore.load());
+if (startup.autoplayWithoutGesture) {
+  app.commandLine.appendSwitch("autoplay-policy", "no-user-gesture-required");
+}
+
 // A live must never slow down because the window is hidden or covered.
 app.commandLine.appendSwitch("disable-renderer-backgrounding");
 app.commandLine.appendSwitch("disable-background-timer-throttling");
 app.commandLine.appendSwitch("disable-backgrounding-occluded-windows");
 // Testing without hardware (CI, WSL): simulated camera and microphone, no permission prompt.
-if (process.env.SADA_STUDIO_FAKE_MEDIA === "1") {
+if (startup.startStudioPipeline && process.env.SADA_STUDIO_FAKE_MEDIA === "1") {
   app.commandLine.appendSwitch("use-fake-device-for-media-stream");
   app.commandLine.appendSwitch("use-fake-ui-for-media-stream");
 }
@@ -47,12 +59,21 @@ const devUrl = process.env.ELECTRON_RENDERER_URL;
 /** Testing only (application not installed): prefilled instance and UI script before capture. */
 const dev = !app.isPackaged;
 
+let currentMode: AppMode = startup.mode;
 let win: BrowserWindow | null = null;
 let tray: Tray | null = null;
 let kiosk: Kiosk | null = null;
 let sources: { dispose(): void } | null = null;
 let control: { dispose(): void } | null = null;
+let closeProjector: (() => void) | null = null;
+let receiver: ReceiverRuntime | null = null;
+let receiverIpc: { dispose(): void } | null = null;
+let studioRegistered = false;
+let screenApproval: { dispose(): void } | null = null;
+let discoveryAdvertiser: DiscoveryAdvertiser | null = null;
 let quitting = false;
+let waitingForDiscoveryShutdown = false;
+let discoveryShutdownComplete = false;
 
 const iconPath = () => (app.isPackaged ? join(process.resourcesPath, "icon.png") : join(app.getAppPath(), "build/icon.png"));
 
@@ -131,6 +152,10 @@ function watchRenderer(w: BrowserWindow) {
 }
 
 function showWindow() {
+  if (currentMode === "receiver") {
+    receiver?.focus();
+    return;
+  }
   if (!win || win.isDestroyed()) win = createWindow();
   if (win.isMinimized()) win.restore();
   win.show();
@@ -155,7 +180,7 @@ async function requestQuit() {
 
 /** macOS: a standard menu whose first entry carries the application name (About, Hide, Quit). */
 function createAppMenu() {
-  if (process.platform !== "darwin") return;
+  if (currentMode !== "studio" || process.platform !== "darwin") return;
   Menu.setApplicationMenu(
     Menu.buildFromTemplate([
       { role: "appMenu" },
@@ -177,6 +202,7 @@ function trayMenu() {
 }
 
 function createTray() {
+  if (tray) return;
   const img = nativeImage.createFromPath(iconPath());
   tray = new Tray(img.isEmpty() ? img : img.resize({ width: 16, height: 16 }));
   tray.setToolTip("Sada Studio");
@@ -228,23 +254,104 @@ function captureAndQuit(w: BrowserWindow, path: string) {
   });
 }
 
+function startStudioRuntime() {
+  currentMode = "studio";
+  lockDownPermissions();
+  if (!studioRegistered) {
+    studioRegistered = true;
+    kiosk = registerIpc(app.getVersion());
+    closeProjector = registerProjector(devUrl, () => win);
+    sources = registerSources(() => win);
+    control = registerControl(() => win, () => kiosk, app.getPath("userData"));
+    screenApproval = registerScreenApproval(kiosk, (channel, payload) => {
+      for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.webContents.send(channel, payload);
+    });
+    // Only a studio announces itself on the LAN: a receiver must never be offered to other screens.
+    discoveryAdvertiser = startDiscoveryAdvertiser(kiosk.supervisor, { isStudioMode: () => currentMode === "studio" });
+  } else {
+    kiosk?.supervisor.boot();
+    discoveryAdvertiser?.refreshMode();
+  }
+  createAppMenu();
+  createTray();
+  win = createWindow();
+  if (dev && process.env.SADA_STUDIO_INSTANCE && kiosk?.supervisor.view.phase === "unpaired") {
+    void kiosk.supervisor.startPairing(process.env.SADA_STUDIO_INSTANCE).catch((e: Error) => log(`Pairing: ${e.message}`));
+  }
+  if (dev && process.env.SADA_STUDIO_CAPTURE) captureAndQuit(win, process.env.SADA_STUDIO_CAPTURE);
+}
+
+function teardownStudioRuntimeForDevSwitch() {
+  kiosk?.supervisor.dispose();
+  void kiosk?.capture.dispose();
+  closeProjector?.();
+  sources?.dispose();
+  control?.dispose();
+  tray?.destroy();
+  tray = null;
+  const prevWin = win;
+  win = null;
+  if (prevWin && !prevWin.isDestroyed()) {
+    prevWin.removeAllListeners("close");
+    prevWin.close();
+  }
+}
+
+/**
+ * Relaunches into a fresh process so command-line flags (`--autoplay-policy`) and pipeline isolation match the saved mode.
+ * Under `electron-vite dev` (`devUrl` set), switches in-process so the parent Vite dev server stays alive.
+ */
+function relaunchIntoMode(target: AppMode) {
+  if (!devUrl) {
+    app.relaunch();
+    quitting = true;
+    app.quit();
+    return;
+  }
+  if (target === "receiver") {
+    teardownStudioRuntimeForDevSwitch();
+    currentMode = "receiver";
+    discoveryAdvertiser?.refreshMode();
+    receiver?.start();
+  } else {
+    receiver?.dispose();
+    startStudioRuntime();
+  }
+}
+
 app.on("second-instance", showWindow);
-app.on("before-quit", () => {
+app.on("before-quit", (event) => {
   quitting = true;
   // ffmpeg must not outlive the application.
   void kiosk?.capture.dispose();
   sources?.dispose();
   control?.dispose();
+  receiverIpc?.dispose();
+  receiver?.dispose();
+  screenApproval?.dispose();
+  if (discoveryAdvertiser && !discoveryShutdownComplete) {
+    event.preventDefault();
+    if (!waitingForDiscoveryShutdown) {
+      waitingForDiscoveryShutdown = true;
+      void discoveryAdvertiser.dispose().finally(() => {
+        discoveryShutdownComplete = true;
+        app.quit();
+      });
+    }
+  }
 });
 // Windows shutdown or sign-out: never block it.
 app.on("session-end" as never, () => {
   quitting = true;
 });
-// The window may be hidden: the application lives in the notification area.
-app.on("window-all-closed", () => undefined);
+// Studio lives in the notification area when hidden; receiver mode quits cleanly when its window is closed.
+app.on("window-all-closed", () => {
+  if (currentMode === "receiver" && !receiver?.switchingWindows) {
+    app.quit();
+  }
+});
 
 void app.whenReady().then(() => {
-  lockDownPermissions();
   // Start with the Windows (and macOS) session; no effect on Linux and in development.
   if (app.isPackaged && (process.platform === "win32" || process.platform === "darwin")) {
     app.setLoginItemSettings({ openAtLogin: true, args: ["--autostart"] });
@@ -254,16 +361,38 @@ void app.whenReady().then(() => {
     tray?.setContextMenu(trayMenu());
     createAppMenu();
   });
-  kiosk = registerIpc(app.getVersion());
-  registerProjector(devUrl, () => win);
-  sources = registerSources(() => win);
-  control = registerControl(() => win, () => kiosk, app.getPath("userData"));
-  createAppMenu();
-  createTray();
-  win = createWindow();
-  if (dev && process.env.SADA_STUDIO_INSTANCE && kiosk.supervisor.view.phase === "unpaired") {
-    void kiosk.supervisor.startPairing(process.env.SADA_STUDIO_INSTANCE).catch((e: Error) => log(`Pairing: ${e.message}`));
+
+  receiver = createReceiverRuntime({
+    store: receiverStore,
+    devUrl,
+    iconPath,
+    onSwitchToStudio: () => relaunchIntoMode("studio"),
+  });
+
+  receiverIpc = registerReceiverIpc({
+    store: receiverStore,
+    getTrustedWindow: () => (currentMode === "studio" ? win : receiver?.setupWindow() ?? null),
+    isStudioLive: () => {
+      if (currentMode !== "studio" || !kiosk) return false;
+      const v = kiosk.supervisor.view;
+      return v.wantLive || ["connecting", "live", "reconnecting"].includes(v.reportedState);
+    },
+    onActivateReceiver: (cfg) => {
+      if (currentMode === "receiver") receiver?.applyConfig(cfg);
+      else relaunchIntoMode("receiver");
+    },
+    onSwitchToStudio: () => {
+      if (currentMode !== "studio") relaunchIntoMode("studio");
+    },
+  });
+
+  if (startup.startStudioPipeline) {
+    startStudioRuntime();
+  } else {
+    currentMode = "receiver";
+    const rw = receiver.start();
+    if (dev && process.env.SADA_STUDIO_CAPTURE) captureAndQuit(rw, process.env.SADA_STUDIO_CAPTURE);
   }
-  if (dev && process.env.SADA_STUDIO_CAPTURE) captureAndQuit(win, process.env.SADA_STUDIO_CAPTURE);
+
   app.on("activate", showWindow);
 });

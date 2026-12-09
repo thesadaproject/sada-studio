@@ -32,6 +32,7 @@ import { IDLE_LIMIT_MS } from "@core/setup/view";
 import { HealthPanel } from "./HealthPanel";
 import { ProjectorPanel } from "./ProjectorPanel";
 import { SettingsPanel } from "./SettingsPanel";
+import { ScreenApprovalCards } from "../components/ScreenApprovalCards";
 
 const kindLabel = (k: StreamKind) => str.live[k];
 
@@ -324,6 +325,7 @@ export function StudioScreen({ kiosk }: { kiosk: KioskSnapshot }) {
 
   return (
     <div className="min-h-screen">
+      <ScreenApprovalCards />
       <header className="bg-night text-night-ink shadow-[0_1px_0_rgba(0,0,0,0.2)]">
         <div className="mx-auto flex max-w-[1180px] items-center justify-between gap-4 px-6 py-3">
           <div className="flex items-center gap-4">

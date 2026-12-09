@@ -80,6 +80,16 @@ export const fr = {
     auto: "Ouvrir automatiquement au direct si un écran externe est branché",
   },
   settings: { button: "Réglages", title: "Réglages", close: "Fermer" },
+  screenApproval: {
+    nearby: "Nouvel écran à proximité : {name}",
+    code: "Code {code}",
+    fallbackName: "Écran",
+    approve: "Accepter",
+    approving: "Acceptation…",
+    reject: "Refuser",
+    rejecting: "Refus…",
+    unavailable: "Cette demande n'est plus disponible.",
+  },
   language: {
     kicker: "Langue",
     label: "Langue de l'interface",

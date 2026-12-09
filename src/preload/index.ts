@@ -124,6 +124,16 @@ const bridge: StudioBridge = {
     report: (r) => ipcRenderer.send("kiosk:report", r),
     windowsFacts: () => ipcRenderer.invoke("kiosk:windows-facts"),
   },
+  screenApproval: {
+    get: () => ipcRenderer.invoke("screen-approval:get"),
+    onPending: (cb) => {
+      const listener = (_e: unknown, pending: Parameters<typeof cb>[0]) => cb(pending);
+      ipcRenderer.on("screen-approval:pending", listener);
+      return () => void ipcRenderer.removeListener("screen-approval:pending", listener);
+    },
+    approve: (id) => ipcRenderer.invoke("screen-approval:approve", id),
+    reject: (id) => ipcRenderer.invoke("screen-approval:reject", id),
+  },
   whipOffer: (sdp) => ipcRenderer.invoke("studio:whip-offer", sdp),
   whipPatch: (resource, fragment) => ipcRenderer.invoke("studio:whip-patch", resource, fragment),
   whipClose: (resource) => ipcRenderer.invoke("studio:whip-close", resource),

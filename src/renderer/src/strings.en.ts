@@ -76,6 +76,16 @@ export const en: Strings = {
     auto: "Open automatically at the start of a live when an external screen is plugged in",
   },
   settings: { button: "Settings", title: "Settings", close: "Close" },
+  screenApproval: {
+    nearby: "New nearby screen: {name}",
+    code: "Code {code}",
+    fallbackName: "Screen",
+    approve: "Accept",
+    approving: "Accepting…",
+    reject: "Reject",
+    rejecting: "Rejecting…",
+    unavailable: "This request is no longer available.",
+  },
   language: {
     kicker: "Language",
     label: "Interface language",

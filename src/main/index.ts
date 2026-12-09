@@ -9,6 +9,8 @@ import { registerProjector } from "./projector";
 import { registerSources } from "./sources";
 import { registerIpc, type Kiosk } from "./ipc";
 import { log } from "./log";
+import { startDiscoveryAdvertiser, type DiscoveryAdvertiser } from "./discovery-advertise";
+import { registerScreenApproval } from "./screen-approval";
 
 // Identity first: the name shown in the Dock, the menu bar, the task bar and the About box must be ours, also in development.
 // In development, keep the data directory the name used to give (the installed app has its own), so that tests never share
@@ -52,7 +54,11 @@ let tray: Tray | null = null;
 let kiosk: Kiosk | null = null;
 let sources: { dispose(): void } | null = null;
 let control: { dispose(): void } | null = null;
+let screenApproval: { dispose(): void } | null = null;
+let discoveryAdvertiser: DiscoveryAdvertiser | null = null;
 let quitting = false;
+let waitingForDiscoveryShutdown = false;
+let discoveryShutdownComplete = false;
 
 const iconPath = () => (app.isPackaged ? join(process.resourcesPath, "icon.png") : join(app.getAppPath(), "build/icon.png"));
 
@@ -229,12 +235,23 @@ function captureAndQuit(w: BrowserWindow, path: string) {
 }
 
 app.on("second-instance", showWindow);
-app.on("before-quit", () => {
+app.on("before-quit", (event) => {
   quitting = true;
   // ffmpeg must not outlive the application.
   void kiosk?.capture.dispose();
   sources?.dispose();
   control?.dispose();
+  screenApproval?.dispose();
+  if (discoveryAdvertiser && !discoveryShutdownComplete) {
+    event.preventDefault();
+    if (!waitingForDiscoveryShutdown) {
+      waitingForDiscoveryShutdown = true;
+      void discoveryAdvertiser.dispose().finally(() => {
+        discoveryShutdownComplete = true;
+        app.quit();
+      });
+    }
+  }
 });
 // Windows shutdown or sign-out: never block it.
 app.on("session-end" as never, () => {
@@ -255,6 +272,10 @@ void app.whenReady().then(() => {
     createAppMenu();
   });
   kiosk = registerIpc(app.getVersion());
+  screenApproval = registerScreenApproval(kiosk, (channel, payload) => {
+    for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.webContents.send(channel, payload);
+  });
+  discoveryAdvertiser = startDiscoveryAdvertiser(kiosk.supervisor);
   registerProjector(devUrl, () => win);
   sources = registerSources(() => win);
   control = registerControl(() => win, () => kiosk, app.getPath("userData"));

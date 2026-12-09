@@ -5,6 +5,7 @@ import type {
   TransitionResponse,
   OverlayKind,
   OverlayUpdateResponse,
+  PendingScreen,
   RegieData,
   ScreenFetch,
   SetupState,
@@ -132,6 +133,13 @@ export interface ControlBridge {
   onRequest(handler: (request: ControlRequest) => Promise<ControlResult> | ControlResult): () => void;
 }
 
+export interface ScreenApprovalBridge {
+  get(): Promise<IpcResult<PendingScreen[]>>;
+  onPending(cb: (pending: PendingScreen[]) => void): () => void;
+  approve(id: string): Promise<IpcResult<null>>;
+  reject(id: string): Promise<IpcResult<null>>;
+}
+
 /** What the main process exposes to the UI (`window.studio`). */
 /** Interface language: the choice is saved by the main process, which applies it and tells every window. */
 export interface LocaleBridge {
@@ -172,6 +180,7 @@ export interface StudioBridge {
     report(r: ClientReport): void;
     windowsFacts(): Promise<WindowsFacts | null>;
   };
+  screenApproval: ScreenApprovalBridge;
   whipOffer(sdp: string): Promise<IpcResult<{ answer: string; resource: string }>>;
   whipPatch(resource: string, fragment: string): Promise<IpcResult<null>>;
   whipClose(resource: string): Promise<IpcResult<null>>;

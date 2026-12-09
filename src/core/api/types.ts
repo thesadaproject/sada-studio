@@ -138,6 +138,14 @@ export interface ScreenDescriptor {
 /** `screen: null`: the server has no such screen (404). */
 export type ScreenFetch = { changed: false } | { changed: true; etag: string; screen: ScreenDescriptor | null };
 
+/** A nearby receiver waiting for approval from this paired Studio. */
+export interface PendingScreen {
+  id: string;
+  userCode: string;
+  name: string;
+  requestedAt: string;
+}
+
 export interface LiveStatus {
   reachable?: boolean;
   ok?: boolean;

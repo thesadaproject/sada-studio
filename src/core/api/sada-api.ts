@@ -11,6 +11,7 @@ import type {
   HeartbeatReport,
   LiveStatus,
   MuteResponse,
+  PendingScreen,
   TransitionResponse,
   OverlayKind,
   OverlayUpdateResponse,
@@ -143,6 +144,33 @@ export class SadaHttpApi implements StudioApi {
 
   async unpair(): Promise<void> {
     await this.json("POST", `${API}/studio/unpair`, { json: {}, device: true });
+  }
+
+  /** Receivers on this mosque's LAN waiting for one-click approval. */
+  async getPendingScreens(): Promise<PendingScreen[]> {
+    const d = await this.json<Record<string, unknown>>("GET", `${API}/studio/screens/pending`, { device: true });
+    if (!Array.isArray(d.pending)) return [];
+    return d.pending.flatMap((item): PendingScreen[] => {
+      if (!item || typeof item !== "object") return [];
+      const screen = item as Record<string, unknown>;
+      if (screen.id === undefined || screen.id === null || typeof screen.user_code !== "string") return [];
+      return [
+        {
+          id: String(screen.id),
+          userCode: screen.user_code,
+          name: typeof screen.name === "string" ? screen.name.trim() : "",
+          requestedAt: typeof screen.requested_at === "string" ? screen.requested_at : "",
+        },
+      ];
+    });
+  }
+
+  async approveScreen(id: string): Promise<void> {
+    await this.json("POST", `${API}/studio/screens/${encodeURIComponent(id)}/approve`, { json: {}, device: true });
+  }
+
+  async rejectScreen(id: string): Promise<void> {
+    await this.json("POST", `${API}/studio/screens/${encodeURIComponent(id)}/reject`, { json: {}, device: true });
   }
 
   /** Switches the Régie calls to the rehearsal programme (setup view open) or back to the live. */

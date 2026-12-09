@@ -12,6 +12,8 @@ import { ReceiverStore } from "./receiver-store";
 import { registerSources } from "./sources";
 import { registerIpc, type Kiosk } from "./ipc";
 import { log } from "./log";
+import { startDiscoveryAdvertiser, type DiscoveryAdvertiser } from "./discovery-advertise";
+import { registerScreenApproval } from "./screen-approval";
 
 // Identity first: the name shown in the Dock, the menu bar, the task bar and the About box must be ours, also in development.
 // In development, keep the data directory the name used to give (the installed app has its own), so that tests never share
@@ -67,7 +69,11 @@ let closeProjector: (() => void) | null = null;
 let receiver: ReceiverRuntime | null = null;
 let receiverIpc: { dispose(): void } | null = null;
 let studioRegistered = false;
+let screenApproval: { dispose(): void } | null = null;
+let discoveryAdvertiser: DiscoveryAdvertiser | null = null;
 let quitting = false;
+let waitingForDiscoveryShutdown = false;
+let discoveryShutdownComplete = false;
 
 const iconPath = () => (app.isPackaged ? join(process.resourcesPath, "icon.png") : join(app.getAppPath(), "build/icon.png"));
 
@@ -257,8 +263,14 @@ function startStudioRuntime() {
     closeProjector = registerProjector(devUrl, () => win);
     sources = registerSources(() => win);
     control = registerControl(() => win, () => kiosk, app.getPath("userData"));
+    screenApproval = registerScreenApproval(kiosk, (channel, payload) => {
+      for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.webContents.send(channel, payload);
+    });
+    // Only a studio announces itself on the LAN: a receiver must never be offered to other screens.
+    discoveryAdvertiser = startDiscoveryAdvertiser(kiosk.supervisor, { isStudioMode: () => currentMode === "studio" });
   } else {
     kiosk?.supervisor.boot();
+    discoveryAdvertiser?.refreshMode();
   }
   createAppMenu();
   createTray();
@@ -299,6 +311,7 @@ function relaunchIntoMode(target: AppMode) {
   if (target === "receiver") {
     teardownStudioRuntimeForDevSwitch();
     currentMode = "receiver";
+    discoveryAdvertiser?.refreshMode();
     receiver?.start();
   } else {
     receiver?.dispose();
@@ -307,7 +320,7 @@ function relaunchIntoMode(target: AppMode) {
 }
 
 app.on("second-instance", showWindow);
-app.on("before-quit", () => {
+app.on("before-quit", (event) => {
   quitting = true;
   // ffmpeg must not outlive the application.
   void kiosk?.capture.dispose();
@@ -315,6 +328,17 @@ app.on("before-quit", () => {
   control?.dispose();
   receiverIpc?.dispose();
   receiver?.dispose();
+  screenApproval?.dispose();
+  if (discoveryAdvertiser && !discoveryShutdownComplete) {
+    event.preventDefault();
+    if (!waitingForDiscoveryShutdown) {
+      waitingForDiscoveryShutdown = true;
+      void discoveryAdvertiser.dispose().finally(() => {
+        discoveryShutdownComplete = true;
+        app.quit();
+      });
+    }
+  }
 });
 // Windows shutdown or sign-out: never block it.
 app.on("session-end" as never, () => {

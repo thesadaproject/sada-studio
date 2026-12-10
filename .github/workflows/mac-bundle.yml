@@ -11,6 +11,10 @@ on:
 permissions:
   contents: read
 
+# onnxruntime-node would download CUDA/TensorRT providers from NuGet on Linux x64: recitation runs on the CPU.
+env:
+  ONNXRUNTIME_NODE_INSTALL: skip
+
 jobs:
   bundle:
     runs-on: macos-latest

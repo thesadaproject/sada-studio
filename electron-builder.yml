@@ -79,6 +79,8 @@ linux:
   files:
     - out/**/*
     - package.json
+    # CUDA / TensorRT providers, if an install fetched them anyway: recitation runs on the CPU.
+    - "!node_modules/onnxruntime-node/bin/**/libonnxruntime_providers_*"
     - "!node_modules/onnxruntime-node/bin/napi-v*/{darwin,win32}"
     - "!node_modules/onnxruntime-node/bin/napi-v*/{darwin,win32}/**"
     - "!node_modules/onnxruntime-node/bin/napi-v*/linux/arm64"

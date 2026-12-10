@@ -23,6 +23,7 @@ import type { ScreenAudioSupport } from "../core/sources/screen-audio";
 import type { BrowserSourceFrame, BrowserSourceStatus, DesktopSourceInfo, ScreenAccess } from "../core/sources/types";
 import type { DiscoverySnapshot } from "../core/receiver/discovery";
 import type { ReceiverConfig } from "../core/receiver/mode";
+import type { SurahText } from "../core/recitation/quran-text";
 import type { RecitationEvent, RecitationPosition, RecitationStatus } from "../core/recitation/types";
 
 /** A filled template page to render (see `src/main/screen-render.ts`). */
@@ -179,6 +180,8 @@ export interface RecitationBridge {
   prefetch(): Promise<IpcResult<null>>;
   /** Word position for the mosque's screens (null: hidden); the main process publishes it with the device credential. */
   publishPosition(position: RecitationPosition | null): void;
+  /** Text of a surah for the on-air subtitle (cached by the main process); `null` when it cannot be had. */
+  surah(surah: number): Promise<IpcResult<SurahText | null>>;
   /** The audio tap could not be built: for the log. */
   reportTapError(detail: string): void;
   /** Pushes a ~100 ms 16 kHz mono Float32 PCM chunk over the dedicated MessagePort. */

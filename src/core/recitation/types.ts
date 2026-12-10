@@ -1,4 +1,5 @@
 /** Pure types for offline Quran recitation tracking (shared across core, main, preload, and renderer). */
+import type { SurahText } from "./quran-text";
 
 export interface VersePosition {
   surah: number;
@@ -10,6 +11,15 @@ export interface RecitationPosition {
   surah: number;
   ayah: number;
   word: number;
+}
+
+/** Mosque setting of the on-air subtitle: the Arabic alone, or with its French translation. */
+export type RecitationTranslation = "ar" | "ar_fr";
+
+/** What the compositor shows: the recited word, and the surah's text (`null`: the compact banner instead). */
+export interface VerseCue extends RecitationPosition {
+  text: SurahText | null;
+  translation: RecitationTranslation;
 }
 
 /** Result of publishing a recitation position to the server (`404` -> `"unsupported"`). */

@@ -49,6 +49,7 @@ const bridge: StudioBridge = {
     },
     stop: () => ipcRenderer.invoke("recitation:stop"),
     prefetch: () => ipcRenderer.invoke("recitation:prefetch"),
+    surah: (surah) => ipcRenderer.invoke("recitation:surah", surah),
     publishPosition: (position) => ipcRenderer.send("recitation:position", position),
     reportTapError: (detail) => ipcRenderer.send("recitation:tap-error", String(detail).slice(0, 300)),
     pushAudio: (pcm) => {

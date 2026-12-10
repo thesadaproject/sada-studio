@@ -1,7 +1,8 @@
-import type { RecitationPosition, RecitationPublishResult } from "../recitation/types";
+import type { SurahTextFetch } from "../recitation/quran-text";
+import type { RecitationPosition, RecitationPublishResult, RecitationTranslation } from "../recitation/types";
 import type { WhipSignaling } from "../transport/whip";
 
-export type { RecitationPosition, RecitationPublishResult };
+export type { RecitationPosition, RecitationPublishResult, RecitationTranslation, SurahTextFetch };
 
 export type StreamKind = "khutba" | "dars" | "conference";
 
@@ -104,6 +105,8 @@ export interface HeartbeatReply {
    * When `true`, Studio tracks recitation while publishing and posts live positions to `POST /api/v1/studio/live/recitation`.
    */
   recitationScreens?: boolean;
+  /** Mosque setting from `config.recitation_translation` (language of the on-air subtitle); missing = `"ar_fr"`. */
+  recitationTranslation?: RecitationTranslation;
 }
 
 export interface StreamMeta {

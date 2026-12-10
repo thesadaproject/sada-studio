@@ -213,3 +213,51 @@ describe("heartbeat and manual live", () => {
     await expect(api.publishRecitation(5, null)).rejects.toMatchObject({ name: "DeviceRevokedError" });
   });
 });
+
+describe("Quran text of the on-air subtitle", () => {
+  const wire = { surah: 53, name_ar: "النجم", name_translit: "An-Najm", ayahs: [{ words: ["a", "b"], fr: "Par l'étoile" }, { words: ["c"], fr: null }] };
+  const calls: { url: string; headers: Record<string, string> }[] = [];
+  const api = (res: () => Response) => {
+    const a = new SadaHttpApi({
+      fetch: async (url, init) => {
+        calls.push({ url: String(url), headers: init!.headers as Record<string, string> });
+        return res();
+      },
+    });
+    a.useDevice({ baseUrl: "https://sada.example", deviceId: "d", deviceSecret: "s", mosque: { name: "M" } });
+    return a;
+  };
+  beforeEach(() => void (calls.length = 0));
+
+  it("reads the surah with the device credential, its ETag and max-age", async () => {
+    const a = api(() => new Response(JSON.stringify(wire), { headers: { "content-type": "application/json", etag: '"v1"', "cache-control": "private, max-age=86400" } }));
+    expect(await a.getQuranSurah(53, null)).toEqual({
+      status: "ok",
+      etag: '"v1"',
+      maxAgeS: 86400,
+      text: { surah: 53, nameAr: "النجم", nameTranslit: "An-Najm", ayahs: [{ words: ["a", "b"], fr: "Par l'étoile" }, { words: ["c"], fr: null }] },
+    });
+    expect(calls[0]).toMatchObject({ url: "https://sada.example/api/v1/studio/quran/53", headers: { Authorization: "Bearer s" } });
+    expect(calls[0]!.headers["If-None-Match"]).toBeUndefined();
+  });
+
+  it("revalidates with If-None-Match (304) and reports an older server (404)", async () => {
+    expect(await api(() => new Response(null, { status: 304 })).getQuranSurah(53, '"v1"')).toEqual({ status: "unchanged", maxAgeS: 0 });
+    expect(calls[0]!.headers["If-None-Match"]).toBe('"v1"');
+    expect(await api(() => new Response("", { status: 404 })).getQuranSurah(53, null)).toEqual({ status: "unsupported" });
+  });
+
+  it("refuses an unusable body, another surah and server errors", async () => {
+    const json = (body: unknown, status = 200) => api(() => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } }));
+    await expect(json({ ...wire, ayahs: [{ words: [] }] }).getQuranSurah(53, null)).rejects.toThrow();
+    await expect(json(wire).getQuranSurah(54, null)).rejects.toThrow();
+    await expect(json({ error: "x" }, 500).getQuranSurah(53, null)).rejects.toMatchObject({ status: 500 });
+  });
+
+  it("reads the mosque's subtitle language from the heartbeat (missing = Arabic and French)", () => {
+    expect(normalizeReply({}).recitationTranslation).toBe("ar_fr");
+    expect(normalizeReply({ config: { recitation_translation: "ar" } }).recitationTranslation).toBe("ar");
+    expect(normalizeReply({ config: { recitation_translation: "ar_fr" } }).recitationTranslation).toBe("ar_fr");
+    expect(normalizeReply({ config: { recitation_translation: "en" } }).recitationTranslation).toBe("ar_fr");
+  });
+});

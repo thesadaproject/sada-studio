@@ -1,6 +1,7 @@
 import { MUTE_PUSH_TIMEOUT_MS } from "../audio/mute-sync";
 import { ApiError, DeviceRevokedError } from "../errors";
 import { t } from "../messages";
+import { isSurahText, type SurahText } from "../recitation/quran-text";
 import type { WhipSignaling } from "../transport/whip";
 import type {
   AssetFetch,
@@ -30,6 +31,7 @@ import type {
   StreamKind,
   StreamMeta,
   StudioApi,
+  SurahTextFetch,
   TransitionMode,
 } from "./types";
 
@@ -247,6 +249,28 @@ export class SadaHttpApi implements StudioApi {
     if (res.status === 404) return "unsupported";
     await this.check(res);
     return "ok";
+  }
+
+  /**
+   * The text of a surah for the on-air subtitle (`GET /api/v1/studio/quran/{surah}`).
+   *
+   * Wire contract (lives only here):
+   * - `200` `{"surah", "name_ar", "name_translit", "ayahs": [{"words": [str], "fr": str|null}]}` with a strong `ETag`
+   *   and `Cache-Control`; `words[n - 1]` is the word `n` of a recitation position.
+   * - `If-None-Match` -> `304`: the held copy is current.
+   * - `404`: the server predates the route (`"unsupported"`).
+   */
+  async getQuranSurah(surah: number, etag: string | null): Promise<SurahTextFetch> {
+    const headers: Record<string, string> = {};
+    if (etag) headers["If-None-Match"] = etag;
+    const res = await this.raw("GET", `${API}/studio/quran/${encodeURIComponent(String(surah))}`, { headers, device: true, timeoutMs: 10_000 });
+    const maxAgeS = Number(/(?:^|[,\s])max-age=(\d+)/.exec(res.headers.get("cache-control") ?? "")?.[1] ?? 0);
+    if (res.status === 304) return { status: "unchanged", maxAgeS };
+    if (res.status === 404) return { status: "unsupported" };
+    const data = await this.check(res);
+    const text = res.status === 200 && data ? normalizeSurah(data) : null;
+    if (!text || text.surah !== surah) throw new ApiError(res.status, t("api.httpError", { status: res.status }));
+    return { status: "ok", etag: res.headers.get("etag") ?? "", maxAgeS, text };
   }
 
   /** The mosque logo the studio draws in its logo overlay (the raw square logo; 404: none configured). */
@@ -500,7 +524,23 @@ export function normalizeReply(d: Record<string, unknown>): HeartbeatReply {
   const pv = d.preview as Record<string, unknown> | null | undefined;
   reply.preview = Boolean(pv && typeof pv === "object" && pv.on === true);
   reply.recitationScreens = cfg.recitation_screens === true;
+  reply.recitationTranslation = cfg.recitation_translation === "ar" ? "ar" : "ar_fr";
   return reply;
+}
+
+/** Wire surah -> application model; `null` when anything is unusable (a verse shown wrong is worse than none). */
+function normalizeSurah(d: Record<string, unknown>): SurahText | null {
+  if (!Array.isArray(d.ayahs)) return null;
+  const text = {
+    surah: d.surah,
+    nameAr: d.name_ar,
+    nameTranslit: d.name_translit,
+    ayahs: d.ayahs.map((a: unknown) => {
+      const ayah = (a ?? {}) as Record<string, unknown>;
+      return { words: ayah.words, fr: typeof ayah.fr === "string" && ayah.fr.trim() ? ayah.fr.trim() : null };
+    }),
+  };
+  return isSurahText(text) ? text : null;
 }
 
 /** Lenient reading of a screen description: anything unusable falls back to the engine's picture. */

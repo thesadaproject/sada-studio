@@ -15,11 +15,13 @@ import { Backoff } from "../core/kiosk/backoff";
 import type { KioskSupervisor } from "../core/kiosk/supervisor";
 import { t } from "../core/messages";
 import { RecitationPublisher } from "../core/recitation/publisher";
+import { isSurahNumber } from "../core/recitation/quran-text";
 import { recitationSupported } from "../core/recitation/support";
 import { INITIAL_RECITATION_STATUS, type RecitationEvent, type RecitationStatus } from "../core/recitation/types";
 import type { IpcResult } from "../shared/ipc";
-import { parseRecitationAudioChunk, parseRecitationPosition } from "./ipc-guards";
+import { parseRecitationAudioChunk, parseRecitationPosition, RECITATION_INVOKE_CHANNELS } from "./ipc-guards";
 import { log as defaultLog } from "./log";
+import { quranTextStore } from "./quran-cache";
 import type { WorkerInMessage, WorkerOutMessage } from "./recitation-engine";
 
 const MAX_RESTARTS = 5;
@@ -341,7 +343,7 @@ async function run<T>(fn: () => Promise<T> | T): Promise<IpcResult<T>> {
 
 /** What recitation needs from the paired device: its client and the mosque's setting. */
 export interface RecitationKiosk {
-  api: Pick<SadaHttpApi, "publishRecitation">;
+  api: Pick<SadaHttpApi, "publishRecitation" | "getQuranSurah">;
   supervisor: Pick<KioskSupervisor, "view" | "subscribe">;
 }
 
@@ -409,11 +411,11 @@ export function registerRecitation(getMain: () => BrowserWindow | null, kiosk: R
     }
   };
 
-  const handle = <T>(channel: string, fn: () => Promise<T> | T) =>
-    ipcMain.handle(channel, (e) =>
+  const handle = <T>(channel: string, fn: (arg: unknown) => Promise<T> | T) =>
+    ipcMain.handle(channel, (e, arg: unknown) =>
       run(() => {
         if (!fromMain(e)) throw new ApiError(0, t("ipc.invalidSource"));
-        return fn();
+        return fn(arg);
       }),
     );
 
@@ -431,6 +433,8 @@ export function registerRecitation(getMain: () => BrowserWindow | null, kiosk: R
     service.prefetch();
     return null;
   });
+  const texts = quranTextStore(join(app.getPath("userData"), "quran"), (surah, etag) => kiosk.api.getQuranSurah(surah, etag), defaultLog);
+  handle("recitation:surah", (surah) => (isSurahNumber(surah) ? texts.get(surah) : null));
 
   const onPosition = (e: IpcMainEvent, raw: unknown) => {
     if (!fromMain(e) || !service.tracking) return;
@@ -464,7 +468,7 @@ export function registerRecitation(getMain: () => BrowserWindow | null, kiosk: R
 
   return {
     dispose() {
-      for (const channel of ["recitation:status", "recitation:start", "recitation:stop", "recitation:prefetch"]) ipcMain.removeHandler(channel);
+      for (const channel of RECITATION_INVOKE_CHANNELS) ipcMain.removeHandler(channel);
       ipcMain.removeListener("recitation:position", onPosition);
       ipcMain.removeListener("recitation:tap-error", onTapError);
       ipcMain.removeListener("recitation:audio-port", onAudioPort);

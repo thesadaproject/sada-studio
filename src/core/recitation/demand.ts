@@ -16,7 +16,7 @@ export interface RecitationDemandInput {
 export interface RecitationDemand {
   /** Run inference on the programme audio. */
   track: boolean;
-  /** Draw the on-air banner. */
+  /** Draw the on-air subtitle. */
   banner: boolean;
   /** The mosque uses the feature: have the model on disk before it is needed. */
   prefetch: boolean;

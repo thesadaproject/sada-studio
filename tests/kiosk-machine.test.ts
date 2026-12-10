@@ -67,6 +67,15 @@ describe("server control", () => {
     expect(kioskTransition(on, { type: "UNPAIR" }).recitationScreens).toBe(false);
   });
 
+  it("tracks the subtitle language from heartbeat replies (missing = Arabic and French)", () => {
+    const s0 = paired();
+    expect(s0.recitationTranslation).toBe("ar_fr");
+    const s1 = kioskTransition(s0, beat(reply({ recitationTranslation: "ar" })));
+    expect(s1.recitationTranslation).toBe("ar");
+    expect(kioskTransition(s1, { type: "HEARTBEAT_FAILED" }).recitationTranslation).toBe("ar");
+    expect(kioskTransition(s1, beat(reply({}))).recitationTranslation).toBe("ar_fr");
+  });
+
   it("tracks the screens setting from heartbeat replies (missing = false)", () => {
     const s0 = paired();
     expect(s0.recitationScreens).toBe(false);

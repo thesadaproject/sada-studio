@@ -192,7 +192,7 @@ export function parseRecitationPosition(v: unknown): RecitationPosition | null |
 }
 
 /** Channels of offline recitation tracking: narrow commands + MessagePort audio + events to the studio window. */
-export const RECITATION_INVOKE_CHANNELS = ["recitation:status", "recitation:start", "recitation:stop", "recitation:prefetch"] as const;
+export const RECITATION_INVOKE_CHANNELS = ["recitation:status", "recitation:start", "recitation:stop", "recitation:prefetch", "recitation:surah"] as const;
 export const RECITATION_SEND_CHANNELS = ["recitation:position", "recitation:tap-error"] as const;
 export const RECITATION_PORT_CHANNELS = ["recitation:audio-port"] as const;
 export const RECITATION_EVENT_CHANNELS = ["recitation:event"] as const;

@@ -190,6 +190,7 @@ const fr = {
   "capture.unsupported": "Ce lecteur ne sait pas lire le flux de la caméra IP.",
   // Recitation / verse overlay
   "verse.banner": "Sourate {surah} · verset {ayah}",
+  "verse.tag": "Sourate {surah} · {ref}",
   "recitation.unavailable": "Suivi de récitation indisponible ({detail}).",
   "recitation.workerCrashed": "Le moteur de récitation s'est arrêté de manière inattendue.",
 } as const;
@@ -371,6 +372,7 @@ const en: Record<MessageKey, string> = {
   "capture.unsupported": "This player cannot play the IP camera stream.",
   // Recitation / verse overlay
   "verse.banner": "Surah {surah} · verse {ayah}",
+  "verse.tag": "Surah {surah} · {ref}",
   "recitation.unavailable": "Recitation tracking unavailable ({detail}).",
   "recitation.workerCrashed": "The recitation engine stopped unexpectedly.",
 };

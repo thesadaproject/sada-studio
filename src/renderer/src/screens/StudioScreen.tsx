@@ -255,7 +255,7 @@ export function StudioScreen({ kiosk }: { kiosk: KioskSnapshot }) {
   useEffect(() => compositor.setForceLocal(wantPreview), [compositor, wantPreview]);
   useKeeper(previewSession, wantPreview, sourceOptions, PREVIEW_KEEPER_OPTIONS);
   const previewing = previewSnapshot.state.status === "live";
-  // Real-time Quran recitation tracking: while publishing (live, preview, or setup rehearsal), for the on-air banner
+  // Real-time Quran recitation tracking: while publishing (live, preview, or setup rehearsal), for the on-air subtitle
   // and/or the mosque's screens.
   const verseSupported = useStoreValue(regieStore, (s) => s.regie.server.verseSupported);
   const recitation = useRecitation({
@@ -269,6 +269,7 @@ export function StudioScreen({ kiosk }: { kiosk: KioskSnapshot }) {
     audioTrack: () => composited.outputAudioTrack,
     muted: mic.muted,
     compositor,
+    translation: kiosk.recitationTranslation,
   });
   // With the IP camera, the PC's own devices do not matter: the capture's tracks are what counts.
   const health = useHealth(

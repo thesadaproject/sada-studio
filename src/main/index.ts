@@ -30,7 +30,7 @@ app.setAboutPanelOptions({
   applicationVersion: app.getVersion(),
   copyright: `Copyright © ${new Date().getFullYear()} Sada`,
   credits:
-    "Recitation tracking: Tilawa (@tilawa/core, MIT) by yazinsai; acoustic model weights CC BY 4.0 (trained on Tarteel tlog and public Quran datasets); Quran text from Tanzil (tanzil.net); inference by ONNX Runtime (MIT).",
+    "Recitation tracking: Tilawa (@tilawa/core, MIT) by yazinsai; acoustic model weights CC BY 4.0 (trained on Tarteel tlog and public Quran datasets); Quran text from Tanzil (tanzil.net); Amiri Quran font (SIL OFL 1.1); French translation by Muhammad Hamidullah, served by Sada; inference by ONNX Runtime (MIT).",
   website: "https://sadakhutbah.org",
   iconPath: app.isPackaged ? join(process.resourcesPath, "icon.png") : join(app.getAppPath(), "build/icon.png"),
 });

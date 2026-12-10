@@ -14,10 +14,10 @@ import {
   type LayerFrame,
 } from "../program/logic";
 import { palette } from "../program/overlay-layout";
-import { cssFont, formatVerseOverlay, OverlayPainter, OVERLAY_FONTS } from "../program/overlay-painter";
+import { cssFont, OverlayPainter, OVERLAY_FONTS, QURAN_FONT, verseContent } from "../program/overlay-painter";
 import { ProgramAssets, type FrameSink, type ProgramIO } from "../program/program-assets";
 import type { ProgramView } from "../program/types";
-import type { VersePosition } from "../recitation/types";
+import type { VerseCue } from "../recitation/types";
 import { computeBrowserSourceRect, DEFAULT_BROWSER_SOURCE } from "./browser-source";
 import { chooseOutput, nextCanvasSize, streamKey, type CompositorDemand, type OutputMode } from "./compositor-logic";
 import { FrameCanvas } from "./frame-canvas";
@@ -100,9 +100,9 @@ export class StudioSceneCompositor implements SceneCompositor, OutputCompositor 
   private programTimer: ReturnType<typeof setInterval> | null = null;
   private active = false;
   private readonly activeListeners = new Set<() => void>();
-  private verse: VersePosition | null = null;
-  private verseFade = newVerseFadeState();
-  private lastVerseKey = "";
+  private verse: VerseCue | null = null;
+  private verseFade = newVerseFadeState<VerseCue>();
+  private quranFont: "loading" | "ready" | "failed" = "loading";
 
   constructor(opts: { io?: ProgramIO } = {}) {
     this.io = opts.io ?? null;
@@ -170,14 +170,12 @@ export class StudioSceneCompositor implements SceneCompositor, OutputCompositor 
     return this.rehearsal || this.forceLocal;
   }
 
-  /** Live recitation verse detected locally (null when hidden/not locked). Drawn only when `overlays.verse.visible` and local compositing. */
-  setVerse(verse: VersePosition | null): void {
-    const same =
-      this.verse === verse ||
-      (this.verse !== null && verse !== null && this.verse.surah === verse.surah && this.verse.ayah === verse.ayah);
-    if (same) return;
-    this.verse = verse ? { surah: verse.surah, ayah: verse.ayah } : null;
-    this.overlaysDirty = true;
+  /**
+   * The recitation detected locally (null when hidden/not locked): drawn as a subtitle, or as the compact banner when
+   * the text is not there. Only when `overlays.verse.visible` and local compositing.
+   */
+  setVerse(verse: VerseCue | null): void {
+    this.verse = verse;
     this.updateActive();
   }
 
@@ -231,6 +229,16 @@ export class StudioSceneCompositor implements SceneCompositor, OutputCompositor 
       void Promise.all(OVERLAY_FONTS.map((f) => document.fonts.load(f)))
         .catch(() => undefined)
         .then(() => {
+          this.fontsEpoch++;
+          this.overlaysDirty = true;
+        });
+      void document.fonts
+        .load(QURAN_FONT, "\u0627")
+        .then((faces): "ready" | "failed" => (faces.length ? "ready" : "failed"))
+        .catch((): "failed" => "failed")
+        .then((state) => {
+          this.quranFont = state;
+          // Widths measured with a stand-in face are void.
           this.fontsEpoch++;
           this.overlaysDirty = true;
         });
@@ -305,7 +313,6 @@ export class StudioSceneCompositor implements SceneCompositor, OutputCompositor 
     this.overlays = null;
     this.overlaysDirty = true;
     this.verseFade = newVerseFadeState();
-    this.lastVerseKey = "";
     this.fallbacks.clear();
     if (this.baseVideo) {
       this.baseVideo.srcObject = null;
@@ -419,19 +426,17 @@ export class StudioSceneCompositor implements SceneCompositor, OutputCompositor 
     const incoming = local && view.sceneKind !== "camera" ? this.sceneImage(view.scene, view.sceneKind, cw, ch) : null;
     const verseTarget = local && view.overlays.verse?.visible ? this.verse : null;
     const wasVerseFading = this.verseFade.progress > 0;
-    const verseAlpha = stepVerseFade(this.verseFade, verseTarget, performance.now());
+    const now = performance.now();
+    const verseAlpha = stepVerseFade(this.verseFade, verseTarget, now);
     if (wasVerseFading && this.verseFade.progress === 0) this.updateActive();
-    const verseDisplayed = this.verseFade.displayed;
-    const verseContent = verseDisplayed ? formatVerseOverlay(verseDisplayed) : null;
-    const verseKey = verseContent ? `${verseContent.arabic}|${verseContent.subtitle}` : "";
-    if (verseKey !== this.lastVerseKey) {
-      this.lastVerseKey = verseKey;
-      this.overlaysDirty = true;
-    }
-    if (local && this.overlaysDirty && this.overlays) {
-      this.overlaysDirty = false;
-      const logo = this.assets!.logo();
-      this.overlays.update(view.overlays, cw, ch, logo, logo ? "logo" + String(logo.width) : "", view.darkGreen, this.fontsEpoch, verseContent);
+    if (local && this.overlays) {
+      if (this.overlaysDirty) {
+        this.overlaysDirty = false;
+        const logo = this.assets!.logo();
+        this.overlays.update(view.overlays, cw, ch, logo, logo ? "logo" + String(logo.width) : "", view.darkGreen, this.fontsEpoch);
+      }
+      const shown = this.verseFade.displayed;
+      this.overlays.verse(shown ? verseContent(shown, this.quranFont) : null, now);
     }
     const hasOverlays = Boolean(this.overlays && (!this.overlays.isEmpty || (!this.overlays.isVerseEmpty && verseAlpha > 0)));
     const layers = layerOrder({

@@ -160,32 +160,32 @@ export function needsTransition(from: SceneKind, to: SceneKind, mode: Transition
   return mode !== "cut" && !(from === "camera" && to === "camera");
 }
 
-// --- verse banner fade (smooth appear/disappear, zero flicker across ayah updates) ---------------------------------
+// --- verse fade (smooth appear/disappear, zero flicker across ayah updates) ---------------------------------
 export const VERSE_FADE_IN_MS = 350;
 export const VERSE_FADE_OUT_MS = 400;
 
-export interface VerseFadeState {
+export interface VerseFadeState<T extends VersePosition = VersePosition> {
   /** Last verse shown (retained while fading out so text does not vanish before alpha reaches 0). */
-  displayed: VersePosition | null;
+  displayed: T | null;
   /** Linear fade progress in [0, 1]. */
   progress: number;
   /** Timestamp of the previous frame (ms). */
   lastTickMs: number | null;
 }
 
-export const newVerseFadeState = (): VerseFadeState => ({
+export const newVerseFadeState = <T extends VersePosition = VersePosition>(): VerseFadeState<T> => ({
   displayed: null,
   progress: 0,
   lastTickMs: null,
 });
 
 /**
- * Advances the verse banner fade at `nowMs` toward `target`.
+ * Advances the verse fade at `nowMs` toward `target`.
  * - Non-null `target`: updates `displayed` immediately (no flicker across ayah updates) and fades `progress` -> 1.
  * - Null `target`: holds `displayed` while fading `progress` -> 0, then clears `displayed`.
  * Returns the eased alpha in [0, 1] to draw the verse layer with.
  */
-export function stepVerseFade(state: VerseFadeState, target: VersePosition | null, nowMs: number): number {
+export function stepVerseFade<T extends VersePosition>(state: VerseFadeState<T>, target: T | null, nowMs: number): number {
   const dt = state.lastTickMs === null ? 0 : Math.max(0, nowMs - state.lastTickMs);
   state.lastTickMs = nowMs;
 

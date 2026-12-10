@@ -4,15 +4,22 @@
  * - Taps the broadcast programme audio (mic or mixed mic+screen+browser), following the track as it is replaced.
  * - Respects mute: when muted, no audio chunks are sent to the main/utility process.
  * - Tracks only when `recitationDemand` says so (publishing, and a banner to draw or screens to feed).
- * - Feeds Tilawa position events through `RecitationSmoother`: the verse goes to the on-air banner, the word position
- *   to the main process which publishes it for the mosque's screens.
+ * - Feeds Tilawa position events through `RecitationSmoother`: the recited word to the on-air subtitle
+ *   (with the surah's text) and to the main process, which publishes it for the mosque's screens.
  */
 import { useEffect, useRef, useState } from "react";
 import type { RecitationDemand } from "@core/recitation/demand";
 import { sameRecitationPosition } from "@core/recitation/publisher";
+import { SurahFollower } from "@core/recitation/surah-follower";
 import { RecitationSmoother } from "@core/recitation/smoother";
 import { TrackFollower, type AudioTap, type TapReport } from "@core/recitation/track-follower";
-import { INITIAL_RECITATION_STATUS, type RecitationPosition, type RecitationStatus, type VersePosition } from "@core/recitation/types";
+import {
+  INITIAL_RECITATION_STATUS,
+  type RecitationPosition,
+  type RecitationStatus,
+  type RecitationTranslation,
+  type VersePosition,
+} from "@core/recitation/types";
 import type { StudioSceneCompositor } from "@core/sources/compositor";
 import { str } from "./strings";
 
@@ -121,16 +128,21 @@ export interface UseRecitationOptions {
   /** True when the microphone is muted (muted -> no audio pushed). */
   muted: boolean;
   compositor: StudioSceneCompositor;
+  /** Mosque setting: language of the on-air subtitle. */
+  translation: RecitationTranslation;
 }
 
 function sameVerse(a: VersePosition | null, b: VersePosition | null): boolean {
   return a === b || (a !== null && b !== null && a.surah === b.surah && a.ayah === b.ayah);
 }
 
-/** Coordinates the recitation utility worker, the AudioWorklet tap, the smoother, and the compositor verse banner. */
-export function useRecitation({ demand, audioTrack, muted, compositor }: UseRecitationOptions): RecitationState {
+/** Coordinates the recitation utility worker, the AudioWorklet tap, the smoother, and the compositor's verse. */
+export function useRecitation({ demand, audioTrack, muted, compositor, translation }: UseRecitationOptions): RecitationState {
   const [status, setStatus] = useState<RecitationStatus>(INITIAL_RECITATION_STATUS);
   const [verse, setVerse] = useState<VersePosition | null>(null);
+  const [word, setWord] = useState<RecitationPosition | null>(null);
+  const [textVersion, setTextVersion] = useState(0);
+  const followerOfText = useRef<SurahFollower | null>(null);
   const [screens, setScreens] = useState(false);
   const [tapFailed, setTapFailed] = useState(false);
   const [unsupported, setUnsupported] = useState(false);
@@ -143,7 +155,7 @@ export function useRecitation({ demand, audioTrack, muted, compositor }: UseReci
 
   const enabled = demand.track && !unsupported;
   const activeVerse = enabled ? verse : null;
-  const bannerVerse = demand.banner ? activeVerse : null;
+  const onAirWord = demand.banner && enabled ? word : null;
 
   // Asked once: on a computer that cannot run the model, nothing is ever started.
   useEffect(() => {
@@ -159,10 +171,27 @@ export function useRecitation({ demand, audioTrack, muted, compositor }: UseReci
     if (demand.prefetch && !unsupported) void window.studio?.recitation?.prefetch();
   }, [demand.prefetch, unsupported]);
 
-  // Keep compositor synced whenever the smoothed verse changes.
+  // The text of the surah being recited (and of the next one), fetched by the main process.
   useEffect(() => {
-    compositor.setVerse(bannerVerse);
-  }, [compositor, bannerVerse]);
+    const follower = new SurahFollower({
+      load: async (surah) => {
+        const r = await window.studio?.recitation?.surah(surah);
+        return r?.ok ? r.value : null;
+      },
+      onChange: () => setTextVersion((n) => n + 1),
+    });
+    followerOfText.current = follower;
+    return () => {
+      followerOfText.current = null;
+      follower.dispose();
+    };
+  }, []);
+
+  // Keep the compositor synced with the recited word, the surah's text and the mosque's language setting.
+  useEffect(() => {
+    const text = onAirWord ? (followerOfText.current?.lookup(onAirWord.surah) ?? null) : null;
+    compositor.setVerse(onAirWord && text !== "pending" ? { ...onAirWord, text, translation } : null);
+  }, [compositor, onAirWord, translation, textVersion]);
 
   // Lifecycle of the worker session + smoother + event listener.
   useEffect(() => {
@@ -180,6 +209,7 @@ export function useRecitation({ demand, audioTrack, muted, compositor }: UseReci
       const position = smoother.position;
       if (sameRecitationPosition(published, position)) return;
       published = position;
+      setWord(position);
       api.publishPosition(position);
     };
 
@@ -212,6 +242,7 @@ export function useRecitation({ demand, audioTrack, muted, compositor }: UseReci
       window.clearInterval(timer);
       off();
       setVerse(null);
+      setWord(null);
       setScreens(false);
       setStatus(INITIAL_RECITATION_STATUS);
       // The main process clears the screens when tracking stops.

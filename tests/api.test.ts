@@ -175,7 +175,41 @@ describe("heartbeat and manual live", () => {
 
   it("a partial response does not break the loop", () => {
     expect(normalizeReply({}).schedule).toEqual([]);
-    expect(normalizeReply({})).toMatchObject({ command: "idle", current: null });
+    expect(normalizeReply({})).toMatchObject({ command: "idle", current: null, recitationScreens: false });
     expect(normalizeReply({ slots: [{ title: "sans heure" }, null] }).schedule).toEqual([]);
+    expect(normalizeReply({ config: { recitation_screens: true } }).recitationScreens).toBe(true);
+    expect(normalizeReply({ config: { recitation_screens: false } }).recitationScreens).toBe(false);
+    expect(normalizeReply({ config: { recitation_screens: "yes" } }).recitationScreens).toBe(false);
+  });
+
+  it("reads config.recitation_screens from heartbeat and publishes live recitation positions", async () => {
+    const api = await paired();
+    expect((await api.heartbeat(report)).recitationScreens).toBe(false);
+    mock.recitationScreens = true;
+    expect((await api.heartbeat(report)).recitationScreens).toBe(true);
+
+    // 204 -> ok with device Bearer auth and exact JSON contract
+    expect(await api.publishRecitation(1, { surah: 53, ayah: 2, word: 4 })).toBe("ok");
+    const req1 = mock.requests.at(-1)!;
+    expect(req1).toMatchObject({ method: "POST", url: "/api/v1/studio/live/recitation" });
+    expect(req1.headers.authorization).toMatch(/^Bearer sdev_\d+\./);
+    expect(JSON.parse(req1.body)).toEqual({ seq: 1, position: { surah: 53, ayah: 2, word: 4 } });
+
+    // null position clears screens
+    expect(await api.publishRecitation(2, null)).toBe("ok");
+    expect(JSON.parse(mock.requests.at(-1)!.body)).toEqual({ seq: 2, position: null });
+
+    // 404 -> unsupported (old server)
+    mock.recitationStatus = 404;
+    expect(await api.publishRecitation(3, { surah: 1, ayah: 1, word: 1 })).toBe("unsupported");
+
+    // 500 -> throws ApiError
+    mock.recitationStatus = 500;
+    await expect(api.publishRecitation(4, null)).rejects.toMatchObject({ status: 500 });
+
+    // 401 -> throws DeviceRevokedError
+    mock.recitationStatus = 204;
+    mock.revokeAll();
+    await expect(api.publishRecitation(5, null)).rejects.toMatchObject({ name: "DeviceRevokedError" });
   });
 });

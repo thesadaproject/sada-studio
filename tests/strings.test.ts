@@ -27,5 +27,8 @@ describe("settings labels", () => {
     expect(fill(en.regie.verseLoading, { p: 42 })).toBe("Loading model (42%)");
     expect(fill(fr.regie.verseLocked, { surah: 53, ayah: 4 })).toBe("Calé sur 53:4");
     expect(fill(en.regie.verseLocked, { surah: 53, ayah: 4 })).toBe("Locked on 53:4");
+    expect(fr.regie.verseOnScreens).toBe("écrans : texte affiché");
+    expect(en.regie.verseOnScreens).toBe("screens: text displayed");
+    expect(fr.regie.verseUnsupported).not.toBe(en.regie.verseUnsupported);
   });
 });

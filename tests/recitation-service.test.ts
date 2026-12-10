@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { EngineEvent, TilawaSession } from "@tilawa/core";
 import type { LoadProgress, NodeTilawaOptions, Tilawa } from "@tilawa/core/node";
 import { Backoff } from "../src/core/kiosk/backoff";
@@ -245,5 +245,118 @@ describe("RecitationService", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe("RecitationService retries and prefetch", () => {
+  const setup = (options: { supported?: boolean } = {}) => {
+    const workers: ReturnType<typeof fakeWorker>[] = [];
+    const events: RecitationEvent[] = [];
+    const service = new RecitationService({
+      cacheDir: "/tmp/tilawa",
+      spawnWorker: () => {
+        const w = fakeWorker();
+        workers.push(w);
+        return w.handle;
+      },
+      onEvent: (e) => events.push(e),
+      log: () => undefined,
+      retryBackoff: new Backoff({ baseMs: 5_000, maxMs: 60_000, jitter: 0 }),
+      backoff: new Backoff({ baseMs: 1_000, maxMs: 4_000, jitter: 0 }),
+      ...options,
+    });
+    const types = () => (workers.at(-1)?.sent ?? []).map((m) => m.type);
+    return { service, workers, events, types };
+  };
+  const failed: WorkerOutMessage = { type: "status", status: { phase: "error", progress: null, error: "network offline" } };
+
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  it("retries a failed load or inference for as long as tracking is requested, from 5 s up to 60 s", () => {
+    const { service, workers, events, types } = setup();
+    service.start();
+    for (const wait of [5_000, 10_000, 20_000, 40_000, 60_000, 60_000]) {
+      const before = types().length;
+      workers[0]!.emitMessage(failed);
+      vi.advanceTimersByTime(wait - 1);
+      expect(types()).toHaveLength(before);
+      vi.advanceTimersByTime(1);
+      expect(types().slice(before)).toEqual(["start"]);
+    }
+    expect(events.at(-1)).toMatchObject({ kind: "status", status: { phase: "error", error: "Recitation tracking unavailable (network offline)." } });
+
+    const before = types().length;
+    workers[0]!.emitMessage(failed);
+    service.stop();
+    vi.advanceTimersByTime(120_000);
+    expect(types().slice(before)).toEqual(["stop"]);
+    service.dispose();
+  });
+
+  it("prefetches the model once, retrying until it succeeds", () => {
+    const { service, workers, types, events } = setup();
+    service.prefetch();
+    service.prefetch();
+    expect(types()).toEqual(["prefetch"]);
+
+    workers[0]!.emitMessage({ type: "prefetched", ok: false });
+    vi.advanceTimersByTime(5_000);
+    expect(types()).toEqual(["prefetch", "prefetch"]);
+
+    workers[0]!.emitMessage({ type: "prefetched", ok: true });
+    service.prefetch();
+    vi.advanceTimersByTime(120_000);
+    expect(types()).toEqual(["prefetch", "prefetch"]);
+    // Silent: nothing was asked to track.
+    expect(events).toEqual([]);
+    service.dispose();
+  });
+
+  it("resumes the prefetch after a tracking session that never got the model", () => {
+    const { service, workers, types } = setup();
+    service.prefetch();
+    service.start();
+    workers[0]!.emitMessage({ type: "prefetched", ok: false });
+    workers[0]!.emitMessage(failed);
+    service.stop();
+    vi.advanceTimersByTime(60_000);
+    expect(types()).toEqual(["prefetch", "start", "stop", "prefetch"]);
+    service.dispose();
+  });
+
+  it("starts nothing on a computer the runtime does not support", () => {
+    const { service, workers, events } = setup({ supported: false });
+    service.prefetch();
+    service.start();
+    service.stop();
+    expect(workers).toHaveLength(0);
+    expect(events).toEqual([]);
+    expect(service.getStatus().phase).toBe("unsupported");
+    service.dispose();
+  });
+});
+
+describe("RecitationWorkerEngine prefetch", () => {
+  it("loads silently, and a start during the load reports it", async () => {
+    const out: WorkerOutMessage[] = [];
+    let finish!: (t: Tilawa) => void;
+    const loading = new Promise<Tilawa>((resolve) => (finish = resolve));
+    const createTilawa = vi.fn(() => loading);
+    const engine = new RecitationWorkerEngine((m) => out.push(m), async () => ({ createTilawa }));
+    const statuses = () => out.flatMap((m) => (m.type === "status" ? [m.status.phase] : []));
+
+    const prefetched = engine.prefetch("/tmp/cache");
+    expect(statuses()).toEqual([]);
+    const started = engine.start("/tmp/cache");
+    await Promise.resolve();
+    expect(statuses()).toEqual(["loading"]);
+
+    const session = { subscribe: () => () => undefined, pushAudio: async () => [], dispose: () => undefined };
+    finish({ model: { id: "m", backend: "cpu" }, startFreeRecitation: () => session, dispose: async () => undefined } as unknown as Tilawa);
+    await Promise.all([prefetched, started]);
+    expect(createTilawa).toHaveBeenCalledTimes(1);
+    expect(out.filter((m) => m.type === "prefetched")).toEqual([{ type: "prefetched", ok: true }]);
+    expect(statuses()).toEqual(["loading", "listening"]);
   });
 });

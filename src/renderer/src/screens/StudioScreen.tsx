@@ -5,6 +5,8 @@ import { InputAudioMixer } from "@core/audio/mixer";
 import { MuteSync } from "@core/audio/mute-sync";
 import { Provider } from "react-redux";
 import { formatCountdown, formatWhen } from "@core/kiosk/format";
+import { localCompositing } from "@core/program/logic";
+import { recitationDemand } from "@core/recitation/demand";
 import { isActive } from "@core/session/machine";
 import type { SourceOptions } from "@core/sources/types";
 import { Backoff } from "@core/kiosk/backoff";
@@ -253,10 +255,18 @@ export function StudioScreen({ kiosk }: { kiosk: KioskSnapshot }) {
   useEffect(() => compositor.setForceLocal(wantPreview), [compositor, wantPreview]);
   useKeeper(previewSession, wantPreview, sourceOptions, PREVIEW_KEEPER_OPTIONS);
   const previewing = previewSnapshot.state.status === "live";
-  // Real-time Quran recitation tracking: runs only while publishing (live, preview, or setup rehearsal) and verse overlay is on.
+  // Real-time Quran recitation tracking: while publishing (live, preview, or setup rehearsal), for the on-air banner
+  // and/or the mosque's screens.
+  const verseSupported = useStoreValue(regieStore, (s) => s.regie.server.verseSupported);
   const recitation = useRecitation({
-    enabled: (active || previewing || setup.wanted) && Boolean(program.overlays.verse?.visible),
-    stream,
+    demand: recitationDemand({
+      publishing: active || previewing || setup.wanted,
+      composesBanner: localCompositing(program, setup.wanted || wantPreview),
+      verseSupported,
+      verseVisible: Boolean(program.overlays.verse?.visible),
+      screens: kiosk.recitationScreens,
+    }),
+    audioTrack: () => composited.outputAudioTrack,
     muted: mic.muted,
     compositor,
   });

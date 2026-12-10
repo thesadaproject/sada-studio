@@ -12,6 +12,7 @@ import { RECITATION_SAMPLE_RATE } from "../core/recitation/resampler";
 
 export type WorkerInMessage =
   | { type: "start"; cacheDir: string; assetBase?: string }
+  | { type: "prefetch"; cacheDir: string; assetBase?: string }
   | { type: "audio"; pcm: Float32Array | ArrayBuffer | Uint8Array }
   | { type: "stop" }
   | { type: "dispose" };
@@ -19,6 +20,7 @@ export type WorkerInMessage =
 export type WorkerOutMessage =
   | { type: "status"; status: RecitationStatus }
   | { type: "position"; event: RecitationPositionEvent }
+  | { type: "prefetched"; ok: boolean }
   | { type: "log"; message: string };
 
 export interface TilawaModule {
@@ -27,6 +29,8 @@ export interface TilawaModule {
 
 /** Upper bound of in-flight audio chunks (~2 s at 100 ms/chunk) before dropping excess to bound latency. */
 const MAX_INFLIGHT_CHUNKS = 20;
+/** `SADA_STUDIO_RECITATION_DEBUG=1` logs the audio received (every 5 s) and every position event. */
+const DEBUG_EVERY_CHUNKS = 50;
 
 const asMessage = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
@@ -81,6 +85,9 @@ export class RecitationWorkerEngine {
   private unsub: (() => void) | null = null;
   private wanted = false;
   private inflightChunks = 0;
+  private receivedChunks = 0;
+  private lockLogged = false;
+  private readonly debug = process.env.SADA_STUDIO_RECITATION_DEBUG === "1";
   private lastPct = -1;
   private status: RecitationStatus = { ...INITIAL_RECITATION_STATUS };
 
@@ -93,6 +100,9 @@ export class RecitationWorkerEngine {
     switch (msg.type) {
       case "start":
         void this.start(msg.cacheDir, msg.assetBase);
+        break;
+      case "prefetch":
+        void this.prefetch(msg.cacheDir, msg.assetBase);
         break;
       case "audio":
         this.pushAudio(msg.pcm);
@@ -115,7 +125,18 @@ export class RecitationWorkerEngine {
     } catch (e) {
       const detail = asMessage(e);
       this.log(`Recitation load failed: ${detail}`);
-      this.setStatus({ phase: "error", progress: null, error: detail });
+      if (this.wanted) this.setStatus({ phase: "error", progress: null, error: detail });
+    }
+  }
+
+  /** Downloads and loads the model without opening a session. */
+  async prefetch(cacheDir: string, assetBase?: string): Promise<void> {
+    try {
+      await this.ensureTilawa(cacheDir, assetBase);
+      this.emit({ type: "prefetched", ok: true });
+    } catch (e) {
+      this.log(`Recitation model prefetch failed: ${asMessage(e)}`);
+      this.emit({ type: "prefetched", ok: false });
     }
   }
 
@@ -125,6 +146,10 @@ export class RecitationWorkerEngine {
     if (this.inflightChunks >= MAX_INFLIGHT_CHUNKS) return;
     const pcm = toFloat32Pcm(raw);
     if (!pcm) return;
+    this.receivedChunks++;
+    if (this.receivedChunks === 1 || (this.debug && this.receivedChunks % DEBUG_EVERY_CHUNKS === 0)) {
+      this.log(`Recitation audio: ${this.receivedChunks} chunk(s) of ${pcm.length} samples received this session.`);
+    }
 
     this.inflightChunks++;
     void session
@@ -167,14 +192,15 @@ export class RecitationWorkerEngine {
   private async ensureTilawa(cacheDir: string, assetBase?: string): Promise<Tilawa> {
     if (this.tilawa) return this.tilawa;
     if (this.loading) {
-      if (this.status.phase !== "loading") {
+      if (this.wanted && this.status.phase !== "loading") {
         this.setStatus({ phase: "loading", progress: this.lastPct >= 0 ? this.lastPct : null, error: null });
       }
       return this.loading;
     }
 
     this.lastPct = -1;
-    this.setStatus({ phase: "loading", progress: 0, error: null });
+    // A prefetch loads silently: the status only speaks of a requested session.
+    if (this.wanted) this.setStatus({ phase: "loading", progress: 0, error: null });
     this.log(`Recitation initializing Tilawa (cacheDir=${cacheDir}${assetBase ? `, assetBase=${assetBase}` : ""}).`);
 
     const promise = (async () => {
@@ -213,12 +239,24 @@ export class RecitationWorkerEngine {
     const session = tilawa.startFreeRecitation();
     this.session = session;
     this.inflightChunks = 0;
+    this.receivedChunks = 0;
+    this.lockLogged = false;
     this.unsub = session.subscribe((ev) => {
       if (this.session !== session || !this.wanted) return;
       const slim = slimPositionEvent(ev);
-      if (slim) this.emit({ type: "position", event: slim });
+      if (!slim) return;
+      this.logPosition(slim);
+      this.emit({ type: "position", event: slim });
     });
     this.setStatus({ phase: "listening", progress: null, error: null });
+  }
+
+  private logPosition({ state, best }: RecitationPositionEvent): void {
+    const first = !this.lockLogged && state === "locked" && best !== null;
+    if (first) this.lockLogged = true;
+    if (!first && !this.debug) return;
+    const at = best ? `${best.surah}:${best.ayah}:${best.word} confidence ${best.confidence.toFixed(2)}` : "-";
+    this.log(`Recitation position: ${state} ${at}`);
   }
 
   private closeSession(): void {

@@ -69,6 +69,8 @@ export interface KioskState {
    * stream is what the control room watches then).
    */
   preview: boolean;
+  /** Mosque setting (`config.recitation_screens`): show live Quran recitation text on Sada Écran TVs. */
+  recitationScreens: boolean;
 }
 
 export type KioskEvent =
@@ -115,6 +117,7 @@ export const INITIAL_KIOSK: KioskState = {
   wantLive: false,
   live: null,
   preview: false,
+  recitationScreens: false,
 };
 
 /** Restores an already paired device (startup). `suppressed` comes from the persisted state. */
@@ -187,6 +190,7 @@ export function kioskTransition(s: KioskState, e: KioskEvent, o: KioskOptions = 
           suppressed,
           conflict,
           preview: reply.preview === true,
+          recitationScreens: reply.recitationScreens === true,
           // An answer without a (valid) profile keeps the last one: a live never changes size by accident.
           stream: sameProfile(s.stream, parseProfile(reply.config?.stream)) ?? s.stream,
         },

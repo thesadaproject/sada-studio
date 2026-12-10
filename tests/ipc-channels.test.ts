@@ -9,6 +9,7 @@ import {
   RECITATION_EVENT_CHANNELS,
   RECITATION_INVOKE_CHANNELS,
   RECITATION_PORT_CHANNELS,
+  RECITATION_SEND_CHANNELS,
   SOURCE_EVENT_CHANNELS,
   SOURCE_INVOKE_CHANNELS,
   SOURCE_SEND_CHANNELS,
@@ -87,6 +88,7 @@ describe("IPC channel whitelist", () => {
 
   it("exposes the recitation channels in the preload, checks the sender, and never broadcasts to every window", () => {
     expect(new Set(all(/ipcRenderer\.invoke\("(recitation:[^"]+)"/g, preload))).toEqual(new Set(RECITATION_INVOKE_CHANNELS));
+    expect(new Set(all(/ipcRenderer\.send\("(recitation:[^"]+)"/g, preload))).toEqual(new Set(RECITATION_SEND_CHANNELS));
     expect(new Set(all(/ipcRenderer\.postMessage\("(recitation:[^"]+)"/g, preload))).toEqual(new Set(RECITATION_PORT_CHANNELS));
     expect(new Set(all(/ipcRenderer\.(?:on|removeListener)\("(recitation:[^"]+)"/g, preload))).toEqual(new Set(RECITATION_EVENT_CHANNELS));
     const recitation = read("src/main/recitation.ts");
@@ -94,7 +96,7 @@ describe("IPC channel whitelist", () => {
       ...all(/\bhandle(?:<[^>]*>)?\("(recitation:[^"]+)"/g, recitation),
       ...all(/ipcMain\.(?:handle|on)\("(recitation:[^"]+)"/g, recitation),
     ]);
-    expect(handled).toEqual(new Set([...RECITATION_INVOKE_CHANNELS, ...RECITATION_PORT_CHANNELS]));
+    expect(handled).toEqual(new Set([...RECITATION_INVOKE_CHANNELS, ...RECITATION_SEND_CHANNELS, ...RECITATION_PORT_CHANNELS]));
     expect(recitation).toMatch(/fromMain\(e\)/);
     expect(recitation).not.toMatch(/getAllWindows/);
   });

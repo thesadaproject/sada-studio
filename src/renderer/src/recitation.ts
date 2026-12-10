@@ -1,21 +1,26 @@
 /**
  * Renderer-side audio tap and React hook for real-time Quran recitation tracking.
  *
- * - Taps the outgoing broadcast programme audio stream (mic or mixed mic+screen+browser).
+ * - Taps the broadcast programme audio (mic or mixed mic+screen+browser), following the track as it is replaced.
  * - Respects mute: when muted, no audio chunks are sent to the main/utility process.
- * - Runs ONLY while the device is publishing (live, preview, or setup rehearsal) AND `overlays.verse.visible` is true.
- * - Feeds Tilawa position events through `RecitationSmoother` and pushes the smoothed `{ surah, ayah } | null`
- *   to `StudioSceneCompositor.setVerse(...)`.
+ * - Tracks only when `recitationDemand` says so (publishing, and a banner to draw or screens to feed).
+ * - Feeds Tilawa position events through `RecitationSmoother`: the verse goes to the on-air banner, the word position
+ *   to the main process which publishes it for the mosque's screens.
  */
 import { useEffect, useRef, useState } from "react";
+import type { RecitationDemand } from "@core/recitation/demand";
+import { sameRecitationPosition } from "@core/recitation/publisher";
 import { RecitationSmoother } from "@core/recitation/smoother";
-import { INITIAL_RECITATION_STATUS, type RecitationStatus, type VersePosition } from "@core/recitation/types";
+import { TrackFollower, type AudioTap, type TapReport } from "@core/recitation/track-follower";
+import { INITIAL_RECITATION_STATUS, type RecitationPosition, type RecitationStatus, type VersePosition } from "@core/recitation/types";
 import type { StudioSceneCompositor } from "@core/sources/compositor";
+import { str } from "./strings";
 
 const SILENCE_TICK_MS = 500;
+const TRACK_CHECK_MS = 500;
 
-/** Captures 16 kHz mono PCM chunks from a broadcast MediaStream via an AudioWorklet without affecting the stream. */
-export class RecitationAudioTap {
+/** Captures 16 kHz mono PCM chunks from one audio track via an AudioWorklet without affecting the broadcast. */
+export class RecitationAudioTap implements AudioTap {
   private ctx: AudioContext | null = null;
   private source: MediaStreamAudioSourceNode | null = null;
   private worklet: AudioWorkletNode | null = null;
@@ -24,27 +29,25 @@ export class RecitationAudioTap {
   private disposed = false;
 
   constructor(
-    private readonly stream: MediaStream,
+    private readonly track: MediaStreamTrack,
     private readonly onChunk: (pcm: Float32Array) => void,
     muted: boolean,
   ) {
     this.muted = muted;
   }
 
-  async start(): Promise<void> {
-    if (this.disposed || typeof AudioContext === "undefined") return;
-    if (this.stream.getAudioTracks().length === 0) return;
-
-    const ctx = new AudioContext({ latencyHint: "interactive" });
-    this.ctx = ctx;
+  async start(report: TapReport): Promise<void> {
+    if (this.disposed) return;
     try {
+      const ctx = new AudioContext({ latencyHint: "interactive" });
+      this.ctx = ctx;
       const workletUrl = new URL("./recitation-worklet.js", window.location.href).href;
       await ctx.audioWorklet.addModule(workletUrl);
       if (this.disposed) {
         await ctx.close().catch(() => undefined);
         return;
       }
-      const source = ctx.createMediaStreamSource(this.stream);
+      const source = ctx.createMediaStreamSource(new MediaStream([this.track]));
       const worklet = new AudioWorkletNode(ctx, "sada-recitation-processor", {
         numberOfInputs: 1,
         numberOfOutputs: 1,
@@ -69,8 +72,9 @@ export class RecitationAudioTap {
       this.worklet = worklet;
       this.sink = sink;
       if (ctx.state === "suspended") await ctx.resume().catch(() => undefined);
-    } catch {
-      this.dispose();
+      report.ready();
+    } catch (e) {
+      if (!this.disposed) report.failed(e instanceof Error ? e.message : String(e));
     }
   }
 
@@ -106,13 +110,14 @@ export class RecitationAudioTap {
 export interface RecitationState {
   status: RecitationStatus;
   verse: VersePosition | null;
+  /** The Quran text is following this verse on the mosque's screens. */
+  onScreens: boolean;
 }
 
 export interface UseRecitationOptions {
-  /** True only while publishing (live, preview, or setup rehearsal) AND `overlays.verse.visible` is true. */
-  enabled: boolean;
-  /** Outgoing broadcast MediaStream carrying the programme audio. */
-  stream: MediaStream | null;
+  demand: RecitationDemand;
+  /** The audio track on air now (`CompositedSource.outputAudioTrack`). */
+  audioTrack: () => MediaStreamTrack | null;
   /** True when the microphone is muted (muted -> no audio pushed). */
   muted: boolean;
   compositor: StudioSceneCompositor;
@@ -123,20 +128,41 @@ function sameVerse(a: VersePosition | null, b: VersePosition | null): boolean {
 }
 
 /** Coordinates the recitation utility worker, the AudioWorklet tap, the smoother, and the compositor verse banner. */
-export function useRecitation({ enabled, stream, muted, compositor }: UseRecitationOptions): RecitationState {
+export function useRecitation({ demand, audioTrack, muted, compositor }: UseRecitationOptions): RecitationState {
   const [status, setStatus] = useState<RecitationStatus>(INITIAL_RECITATION_STATUS);
   const [verse, setVerse] = useState<VersePosition | null>(null);
-  const smootherRef = useRef<RecitationSmoother | null>(null);
-  const tapRef = useRef<RecitationAudioTap | null>(null);
+  const [screens, setScreens] = useState(false);
+  const [tapFailed, setTapFailed] = useState(false);
+  const [unsupported, setUnsupported] = useState(false);
+  const followerRef = useRef<TrackFollower<MediaStreamTrack> | null>(null);
   const mutedRef = useRef(muted);
+  const audioTrackRef = useRef(audioTrack);
+  useEffect(() => {
+    audioTrackRef.current = audioTrack;
+  });
 
+  const enabled = demand.track && !unsupported;
   const activeVerse = enabled ? verse : null;
-  const activeStatus = enabled ? status : INITIAL_RECITATION_STATUS;
+  const bannerVerse = demand.banner ? activeVerse : null;
+
+  // Asked once: on a computer that cannot run the model, nothing is ever started.
+  useEffect(() => {
+    let alive = true;
+    void window.studio?.recitation?.status().then((s) => alive && setUnsupported(s.phase === "unsupported"));
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  // The mosque uses the feature: the model is fetched ahead of time, so a live does not wait for the network.
+  useEffect(() => {
+    if (demand.prefetch && !unsupported) void window.studio?.recitation?.prefetch();
+  }, [demand.prefetch, unsupported]);
 
   // Keep compositor synced whenever the smoothed verse changes.
   useEffect(() => {
-    compositor.setVerse(activeVerse);
-  }, [compositor, activeVerse]);
+    compositor.setVerse(bannerVerse);
+  }, [compositor, bannerVerse]);
 
   // Lifecycle of the worker session + smoother + event listener.
   useEffect(() => {
@@ -145,28 +171,35 @@ export function useRecitation({ enabled, stream, muted, compositor }: UseRecitat
 
     let alive = true;
     const smoother = new RecitationSmoother();
-    smootherRef.current = smoother;
+    let published: RecitationPosition | null = null;
 
-    const applyVerse = (next: VersePosition | null) => {
+    const apply = () => {
       if (!alive) return;
+      const next = smoother.verse;
       setVerse((prev) => (sameVerse(prev, next) ? prev : next));
+      const position = smoother.position;
+      if (sameRecitationPosition(published, position)) return;
+      published = position;
+      api.publishPosition(position);
     };
 
     const off = api.onEvent((e) => {
       if (!alive) return;
       if (e.kind === "status") {
         setStatus(e.status);
-        if (e.status.phase === "idle" || e.status.phase === "error") {
-          smoother.reset();
-          applyVerse(null);
-        }
+        if (e.status.phase === "idle" || e.status.phase === "error") smoother.reset();
       } else if (e.kind === "position") {
-        applyVerse(smoother.push(e.event, performance.now()));
+        smoother.push(e.event, performance.now());
+      } else {
+        setScreens(e.active);
+        return;
       }
+      apply();
     });
 
     const timer = window.setInterval(() => {
-      applyVerse(smoother.tick(performance.now()));
+      smoother.tick(performance.now());
+      apply();
     }, SILENCE_TICK_MS);
 
     void api.start().catch((err: unknown) => {
@@ -178,44 +211,68 @@ export function useRecitation({ enabled, stream, muted, compositor }: UseRecitat
       alive = false;
       window.clearInterval(timer);
       off();
-      smoother.reset();
-      smootherRef.current = null;
       setVerse(null);
+      setScreens(false);
       setStatus(INITIAL_RECITATION_STATUS);
+      // The main process clears the screens when tracking stops.
       void api.stop().catch(() => undefined);
     };
   }, [enabled]);
 
-  // Attach/detach the AudioWorklet tap on the outgoing programme audio stream while enabled.
+  // The AudioWorklet tap follows the audio track on air while enabled.
   useEffect(() => {
     const api = window.studio?.recitation;
-    if (!enabled || !stream || !api || stream.getAudioTracks().length === 0) {
-      tapRef.current?.dispose();
-      tapRef.current = null;
-      return;
-    }
+    if (!enabled || !api) return;
 
-    const tap = new RecitationAudioTap(
-      stream,
-      (chunk) => {
-        if (!mutedRef.current) api.pushAudio(chunk);
+    const follower = new TrackFollower<MediaStreamTrack>({
+      track: () => audioTrackRef.current(),
+      open: (track, startMuted, report) => {
+        const tap = new RecitationAudioTap(
+          track,
+          (chunk) => {
+            if (!mutedRef.current) api.pushAudio(chunk);
+          },
+          startMuted,
+        );
+        // A device unplugged: look for the replacement without waiting for the next check.
+        track.addEventListener("ended", () => follower.sync(), { once: true });
+        void tap.start(report);
+        return tap;
       },
-      mutedRef.current,
-    );
-    tapRef.current = tap;
-    void tap.start();
+      onError: (detail) => {
+        if (detail !== null) {
+          console.error(`Recitation audio tap failed: ${detail}`);
+          api.reportTapError(detail);
+        }
+        setTapFailed(detail !== null);
+      },
+    });
+    followerRef.current = follower;
+    follower.setMuted(mutedRef.current);
+    follower.sync();
+    const timer = window.setInterval(() => follower.sync(), TRACK_CHECK_MS);
 
     return () => {
-      tap.dispose();
-      if (tapRef.current === tap) tapRef.current = null;
+      window.clearInterval(timer);
+      follower.dispose();
+      followerRef.current = null;
+      setTapFailed(false);
     };
-  }, [enabled, stream]);
+  }, [enabled]);
 
   // Propagate mute changes to the ref and active worklet immediately.
   useEffect(() => {
     mutedRef.current = muted;
-    tapRef.current?.setMuted(muted);
+    followerRef.current?.setMuted(muted);
   }, [muted]);
 
-  return { status: activeStatus, verse: activeVerse };
+  const shown: RecitationStatus = unsupported
+    ? { phase: "unsupported", progress: null, error: null }
+    : !enabled
+      ? INITIAL_RECITATION_STATUS
+      : tapFailed
+        ? { phase: "error", progress: null, error: str.regie.verseAudioFailed }
+        : status;
+
+  return { status: shown, verse: activeVerse, onScreens: screens && activeVerse !== null };
 }

@@ -1,4 +1,7 @@
+import type { RecitationPosition, RecitationPublishResult } from "../recitation/types";
 import type { WhipSignaling } from "../transport/whip";
+
+export type { RecitationPosition, RecitationPublishResult };
 
 export type StreamKind = "khutba" | "dars" | "conference";
 
@@ -96,6 +99,11 @@ export interface HeartbeatReply {
    * while it stays true. Nothing of it is broadcast (the server's preview path is read by the control room only).
    */
   preview?: boolean;
+  /**
+   * Mosque setting from `config.recitation_screens` ("show the Quran text on Sada Écran TVs"); missing = `false`.
+   * When `true`, Studio tracks recitation while publishing and posts live positions to `POST /api/v1/studio/live/recitation`.
+   */
+  recitationScreens?: boolean;
 }
 
 export interface StreamMeta {

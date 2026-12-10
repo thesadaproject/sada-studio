@@ -8,6 +8,7 @@ import {
   parseOverlay,
   parseReceiverActivation,
   parseRecitationAudioChunk,
+  parseRecitationPosition,
   parseRegieCommand,
 } from "../src/main/ipc-guards";
 
@@ -159,4 +160,16 @@ describe("parseRecitationAudioChunk", () => {
     expect(parseRecitationAudioChunk("pcm")).toBeNull();
     expect(parseRecitationAudioChunk([0.1, 0.2])).toBeNull();
   });
+});
+
+describe("parseRecitationPosition", () => {
+  it("keeps only the three numbers of a word position, and null for a hidden verse", () => {
+    expect(parseRecitationPosition(null)).toBeNull();
+    expect(parseRecitationPosition({ surah: 114, ayah: 6, word: 1, extra: "x" })).toEqual({ surah: 114, ayah: 6, word: 1 });
+  });
+
+  it.each([undefined, "67:1", {}, { surah: 0, ayah: 1, word: 1 }, { surah: 115, ayah: 1, word: 1 }, { surah: 1, ayah: 1.5, word: 1 }, { surah: 1, ayah: 1, word: "2" }])(
+    "refuses %j",
+    (v) => expect(parseRecitationPosition(v)).toBeUndefined(),
+  );
 });

@@ -4,6 +4,7 @@ import { ApiError } from "../core/errors";
 import { t } from "../core/messages";
 import { isValidMosqueSlug, normalizeHttpBaseUrl } from "../core/receiver/discovery";
 import { validateBrowserSourceUrl } from "../core/sources/browser-source";
+import type { RecitationPosition } from "../core/recitation/types";
 
 /** Validation of what the renderer sends over IPC: the main process holds the device secret, so it trusts nothing. */
 
@@ -180,7 +181,18 @@ export function parseRecitationAudioChunk(v: unknown): Float32Array | null {
   return samples;
 }
 
-/** Channels of offline recitation tracking: narrow start/stop/status + MessagePort audio + events to the studio window. */
-export const RECITATION_INVOKE_CHANNELS = ["recitation:status", "recitation:start", "recitation:stop"] as const;
+/** A word position sent by the renderer for the screens: `null` (hidden), or `undefined` when malformed. */
+export function parseRecitationPosition(v: unknown): RecitationPosition | null | undefined {
+  if (v === null) return null;
+  if (!v || typeof v !== "object") return undefined;
+  const p = v as Record<string, unknown>;
+  const within = (n: unknown, max: number): n is number => typeof n === "number" && Number.isInteger(n) && n >= 1 && n <= max;
+  if (!within(p.surah, 114) || !within(p.ayah, 286) || !within(p.word, 1000)) return undefined;
+  return { surah: p.surah, ayah: p.ayah, word: p.word };
+}
+
+/** Channels of offline recitation tracking: narrow commands + MessagePort audio + events to the studio window. */
+export const RECITATION_INVOKE_CHANNELS = ["recitation:status", "recitation:start", "recitation:stop", "recitation:prefetch"] as const;
+export const RECITATION_SEND_CHANNELS = ["recitation:position", "recitation:tap-error"] as const;
 export const RECITATION_PORT_CHANNELS = ["recitation:audio-port"] as const;
 export const RECITATION_EVENT_CHANNELS = ["recitation:event"] as const;

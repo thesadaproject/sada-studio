@@ -170,6 +170,8 @@ export function RegiePanel({ audio, localSources, recitation }: RegiePanelProps)
   const verseVisible = Boolean(overlays.verse?.visible);
   const verseStatusText = !recitation
     ? null
+    : recitation.status.phase === "unsupported"
+    ? t.regie.verseUnsupported
     : recitation.status.phase === "error" && recitation.status.error
       ? recitation.status.error
       : recitation.status.phase === "loading"
@@ -178,7 +180,9 @@ export function RegiePanel({ audio, localSources, recitation }: RegiePanelProps)
           : t.regie.verseLoadingPending
         : recitation.status.phase === "listening"
           ? recitation.verse
-            ? fill(t.regie.verseLocked, { surah: recitation.verse.surah, ayah: recitation.verse.ayah })
+            ? [fill(t.regie.verseLocked, { surah: recitation.verse.surah, ayah: recitation.verse.ayah }), recitation.onScreens ? t.regie.verseOnScreens : null]
+                .filter(Boolean)
+                .join(" · ")
             : t.regie.verseListening
           : verseVisible
             ? t.regie.verseWaiting

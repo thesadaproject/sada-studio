@@ -17,14 +17,16 @@ if (port) {
     }
   });
 
+  // The process state is unknown after an uncaught exception: leave, the supervisor starts a fresh one.
   process.on("uncaughtException", (err) => {
     const detail = err instanceof Error ? err.message : String(err);
     try {
       port.postMessage({ type: "log", message: `Recitation worker uncaughtException: ${detail}` });
-      port.postMessage({ type: "status", status: { phase: "error", progress: null, error: detail } });
     } catch {
       // ignore
     }
+    // Leave the message time to reach the parent.
+    setTimeout(() => process.exit(1), 50);
   });
 
   process.on("unhandledRejection", (reason) => {

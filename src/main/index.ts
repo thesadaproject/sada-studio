@@ -266,7 +266,7 @@ function startStudioRuntime() {
     kiosk = registerIpc(app.getVersion());
     closeProjector = registerProjector(devUrl, () => win);
     sources = registerSources(() => win);
-    recitation = registerRecitation(() => win);
+    recitation = registerRecitation(() => win, kiosk);
     control = registerControl(() => win, () => kiosk, app.getPath("userData"));
     screenApproval = registerScreenApproval(kiosk, (channel, payload) => {
       for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.webContents.send(channel, payload);

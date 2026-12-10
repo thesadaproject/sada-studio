@@ -576,6 +576,15 @@ export class CompositedSource implements MediaSourceStrategy {
     return this.mode;
   }
 
+  /**
+   * The sound on air now: the mix when it is audible, else the source's microphone. Asked for again rather than read
+   * from a stream kept aside, which a microphone change or a capture restart leaves with a stopped track.
+   */
+  get outputAudioTrack(): MediaStreamTrack | null {
+    const mix = this.audioMix;
+    return (mix?.active ? mix.track : null) ?? this.raw?.getAudioTracks()[0] ?? null;
+  }
+
   /** The browser/screen demand changed: switch between the raw stream and the canvas without releasing the source. */
   setDemand(d: CompositorDemand): void {
     this.demand = { ...d };

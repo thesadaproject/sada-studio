@@ -43,6 +43,8 @@ export interface ServerView {
   override: boolean;
   transition: TransitionMode;
   overlays: LiveOverlays;
+  /** The server's own overlays carry a `verse` entry (older servers do not know the overlay). */
+  verseSupported: boolean;
   /** The server's copy of the mute (the local microphone is `mic.muted`). */
   micMuted: boolean;
   compositing: Compositing;
@@ -108,6 +110,7 @@ const INITIAL_SERVER: ServerView = {
   override: false,
   transition: "fade",
   overlays: DEFAULT_OVERLAYS,
+  verseSupported: false,
   micMuted: false,
   compositing: "server",
 };
@@ -184,7 +187,10 @@ function applyServer(state: RegieState, s: LiveStatus, fresh: boolean, own?: rea
   if (typeof s.scene === "string" && may("scene")) sv.scene = s.scene;
   if (typeof s.override === "boolean" && may("override")) sv.override = s.override;
   if (isTransition(s.transition) && may("transition")) sv.transition = s.transition;
-  if (s.overlays && may("overlays")) sv.overlays = mergeOverlays(DEFAULT_OVERLAYS, s.overlays);
+  if (s.overlays && may("overlays")) {
+    sv.overlays = mergeOverlays(DEFAULT_OVERLAYS, s.overlays);
+    sv.verseSupported = s.overlays.verse !== undefined;
+  }
   if (typeof s.mic_muted === "boolean" && may("micMuted")) sv.micMuted = s.mic_muted;
   if ((s.compositing === "studio" || s.compositing === "server") && may("compositing")) sv.compositing = s.compositing;
   return true;

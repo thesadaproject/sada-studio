@@ -274,6 +274,24 @@ describe("regie store: verse overlay", () => {
     );
     expect(selectView(store.getState()).overlays.verse).toEqual({ visible: false });
     expect(selectView(store.getState()).overlays.logo).toEqual({ visible: true });
+    expect(store.getState().regie.server.verseSupported).toBe(false);
+  });
+
+  it("knows the server supports the overlay from its own state only, not from an optimistic click", async () => {
+    const legacyOverlays = { qr: DEFAULT_OVERLAYS.qr, banner: DEFAULT_OVERLAYS.banner, logo: DEFAULT_OVERLAYS.logo };
+    const req = deferred<{ ok: boolean; overlays: typeof DEFAULT_OVERLAYS }>();
+    const old = await loadedStore(
+      fakeApi({
+        get: async () => ({ status: { reachable: true, scene: "khutba", rev: 1 }, scenes: SCENES, overlays: legacyOverlays }),
+        setOverlay: () => req.promise,
+      }),
+    );
+    void old.dispatch(toggleOverlay("verse"));
+    expect(selectView(old.getState()).overlays.verse).toEqual({ visible: true });
+    expect(old.getState().regie.server.verseSupported).toBe(false);
+
+    const recent = await loadedStore(fakeApi({}));
+    expect(recent.getState().regie.server.verseSupported).toBe(true);
   });
 
   it("toggles verse optimistically and settles on server rev", async () => {

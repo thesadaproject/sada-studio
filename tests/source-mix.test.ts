@@ -209,6 +209,23 @@ describe("CompositedSource with the audio mix", () => {
     return { inner, raw, camera, src, mix, f, seen };
   }
 
+  it("tells which sound is on air as the microphone is replaced and the mix comes and goes", async () => {
+    const { src, inner, mix, f } = setup();
+    expect(src.outputAudioTrack).toBeNull();
+    await src.acquire({ audio: DEFAULT_AUDIO });
+    expect(src.outputAudioTrack?.id).toBe("mic");
+    mix.setInput("browser", PAGE_SOUND);
+    expect(src.outputAudioTrack).toBe(f.mixTrack);
+    mix.setInput("browser", null);
+    // Microphone changed: the capture is taken again and the new track is the one on air.
+    (inner.acquire as ReturnType<typeof vi.fn>).mockResolvedValueOnce(stream(track("cam", "video"), track("mic-2", "audio")));
+    await src.acquire({ audio: DEFAULT_AUDIO });
+    expect(src.outputAudioTrack?.id).toBe("mic-2");
+    src.release();
+    expect(src.outputAudioTrack).toBeNull();
+    vi.unstubAllGlobals();
+  });
+
   it("keeps the raw stream while nothing but the microphone is audible", async () => {
     const { src, raw } = setup();
     expect(await src.acquire({ audio: DEFAULT_AUDIO })).toBe(raw);

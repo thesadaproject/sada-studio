@@ -23,7 +23,7 @@ import type { ScreenAudioSupport } from "../core/sources/screen-audio";
 import type { BrowserSourceFrame, BrowserSourceStatus, DesktopSourceInfo, ScreenAccess } from "../core/sources/types";
 import type { DiscoverySnapshot } from "../core/receiver/discovery";
 import type { ReceiverConfig } from "../core/receiver/mode";
-import type { RecitationEvent, RecitationStatus } from "../core/recitation/types";
+import type { RecitationEvent, RecitationPosition, RecitationStatus } from "../core/recitation/types";
 
 /** A filled template page to render (see `src/main/screen-render.ts`). */
 export interface ScreenRenderRequest {
@@ -175,6 +175,12 @@ export interface RecitationBridge {
   status(): Promise<RecitationStatus>;
   start(): Promise<IpcResult<null>>;
   stop(): Promise<IpcResult<null>>;
+  /** Downloads and loads the model ahead of time, in the background. */
+  prefetch(): Promise<IpcResult<null>>;
+  /** Word position for the mosque's screens (null: hidden); the main process publishes it with the device credential. */
+  publishPosition(position: RecitationPosition | null): void;
+  /** The audio tap could not be built: for the log. */
+  reportTapError(detail: string): void;
   /** Pushes a ~100 ms 16 kHz mono Float32 PCM chunk over the dedicated MessagePort. */
   pushAudio(pcm: Float32Array): void;
   onEvent(cb: (e: RecitationEvent) => void): () => void;

@@ -48,6 +48,9 @@ const bridge: StudioBridge = {
       return ipcRenderer.invoke("recitation:start");
     },
     stop: () => ipcRenderer.invoke("recitation:stop"),
+    prefetch: () => ipcRenderer.invoke("recitation:prefetch"),
+    publishPosition: (position) => ipcRenderer.send("recitation:position", position),
+    reportTapError: (detail) => ipcRenderer.send("recitation:tap-error", String(detail).slice(0, 300)),
     pushAudio: (pcm) => {
       if (!recitationPort || !(pcm instanceof Float32Array) || pcm.length === 0 || pcm.length > MAX_RECITATION_SAMPLES) return;
       // Copied, never transferred: a transferred ArrayBuffer reaches the main process (`MessagePortMain`) as null.

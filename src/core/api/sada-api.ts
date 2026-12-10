@@ -18,6 +18,8 @@ import type {
   PairingApi,
   PairingChallenge,
   PairPoll,
+  RecitationPosition,
+  RecitationPublishResult,
   RegieData,
   RotatedCredentials,
   ScreenDescriptor,
@@ -219,6 +221,32 @@ export class SadaHttpApi implements StudioApi {
       json: this.mark(payload),
       device: true,
     });
+  }
+
+  /**
+   * Publishes the live Quran recitation position for Sada Écran TVs (`POST /api/v1/studio/live/recitation`).
+   *
+   * Wire contract (lives only here):
+   * - Request: `POST /api/v1/studio/live/recitation` with device Bearer auth, JSON body
+   *   `{"seq": <int, monotonic per app run>, "position": {"surah": n, "ayah": n, "word": n} | null}`.
+   * - `204` -> `"ok"`.
+   * - `404` -> `"unsupported"` (older server without the route; caller stops sending for this app run).
+   * - Any other status / network failure -> throws `ApiError` or `DeviceRevokedError`.
+   */
+  async publishRecitation(seq: number, position: RecitationPosition | null): Promise<RecitationPublishResult> {
+    const body = {
+      seq,
+      position: position ? { surah: position.surah, ayah: position.ayah, word: position.word } : null,
+    };
+    const res = await this.raw("POST", `${API}/studio/live/recitation`, {
+      body: JSON.stringify(body),
+      headers: { "Content-Type": "application/json" },
+      device: true,
+      timeoutMs: 5_000,
+    });
+    if (res.status === 404) return "unsupported";
+    await this.check(res);
+    return "ok";
   }
 
   /** The mosque logo the studio draws in its logo overlay (the raw square logo; 404: none configured). */
@@ -471,6 +499,7 @@ export function normalizeReply(d: Record<string, unknown>): HeartbeatReply {
   if (credentials) reply.credentials = credentials;
   const pv = d.preview as Record<string, unknown> | null | undefined;
   reply.preview = Boolean(pv && typeof pv === "object" && pv.on === true);
+  reply.recitationScreens = cfg.recitation_screens === true;
   return reply;
 }
 

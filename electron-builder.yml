@@ -8,6 +8,8 @@ files:
   - out/**/*
   - package.json
 asar: true
+asarUnpack:
+  - node_modules/onnxruntime-node/bin/**
 # Updates: public GitHub Releases (no token on the client). A machine can be pointed at another static HTTP
 # directory with SADA_STUDIO_UPDATE_URL or update.json (generic provider), see README.
 publish:
@@ -18,6 +20,9 @@ publish:
 extraResources:
   - { from: build/icon.png, to: icon.png }
 mac:
+  files:
+    - "!node_modules/onnxruntime-node/bin/napi-v*/{linux,win32}"
+    - "!node_modules/onnxruntime-node/bin/napi-v*/{linux,win32}/**"
   category: public.app-category.video
   icon: build/icon.icns
   # Unsigned unless a certificate is supplied (CSC_LINK); CI sets CSC_IDENTITY_AUTO_DISCOVERY=false otherwise.
@@ -44,6 +49,11 @@ mac:
 dmg:
   title: Sada Studio ${version}
 win:
+  files:
+    - "!node_modules/onnxruntime-node/bin/napi-v*/{darwin,linux}"
+    - "!node_modules/onnxruntime-node/bin/napi-v*/{darwin,linux}/**"
+    - "!node_modules/onnxruntime-node/bin/napi-v*/win32/arm64"
+    - "!node_modules/onnxruntime-node/bin/napi-v*/win32/arm64/**"
   icon: build/icon.ico
   legalTrademarks: Sada
   target:
@@ -62,6 +72,11 @@ nsis:
   uninstallDisplayName: Sada Studio
   runAfterFinish: true
 linux:
+  files:
+    - "!node_modules/onnxruntime-node/bin/napi-v*/{darwin,win32}"
+    - "!node_modules/onnxruntime-node/bin/napi-v*/{darwin,win32}/**"
+    - "!node_modules/onnxruntime-node/bin/napi-v*/linux/arm64"
+    - "!node_modules/onnxruntime-node/bin/napi-v*/linux/arm64/**"
   icon: build/icons
   syncDesktopName: true
   category: AudioVideo

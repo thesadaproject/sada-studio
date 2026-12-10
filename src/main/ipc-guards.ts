@@ -70,11 +70,11 @@ const str = (v: unknown, max: number): v is string => typeof v === "string" && v
 
 /** Exact overlay payload per kind (same fields and limits as the form); anything else is dropped or refused. */
 export function parseOverlay(kind: unknown, payload: unknown): { kind: OverlayKind; payload: Record<string, unknown> } | null {
-  if (kind !== "qr" && kind !== "banner" && kind !== "logo") return null;
+  if (kind !== "qr" && kind !== "banner" && kind !== "logo" && kind !== "verse") return null;
   if (!payload || typeof payload !== "object" || Array.isArray(payload)) return null;
   const p = payload as Record<string, unknown>;
   if (typeof p.visible !== "boolean") return null;
-  if (kind === "logo") return { kind, payload: { visible: p.visible } };
+  if (kind === "logo" || kind === "verse") return { kind, payload: { visible: p.visible } };
   if (kind === "banner") {
     if (!str(p.title, 120) || !str(p.subtitle, 160)) return null;
     return { kind, payload: { visible: p.visible, title: p.title, subtitle: p.subtitle } };

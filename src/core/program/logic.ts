@@ -1,5 +1,6 @@
 /** Pure decisions of the programme compositor (no DOM): what is drawn, in which order, and the transition timing. */
 import type { LiveOverlays, RegieScene, SceneKind, TransitionMode } from "../api/types";
+import type { VersePosition } from "../recitation/types";
 import type { ProgramView } from "./types";
 
 /** Scenes that are a banner over the camera in the engine (`scenes.py::SCENES`, `full=False` but not the camera). */
@@ -22,17 +23,18 @@ export function localCompositing(view: ProgramView | null, rehearsal: boolean): 
 }
 
 /** The overlays the engine would draw (`render_overlays`: QR needs a URL, the banner a title). */
-export function visibleOverlays(o: LiveOverlays): { logo: boolean; qr: boolean; banner: boolean } {
+export function visibleOverlays(o: LiveOverlays): { logo: boolean; qr: boolean; banner: boolean; verse: boolean } {
   return {
     logo: Boolean(o.logo.visible),
     qr: Boolean(o.qr.visible) && Boolean(o.qr.url),
     banner: Boolean(o.banner.visible) && o.banner.title.trim() !== "",
+    verse: Boolean(o.verse?.visible),
   };
 }
 
 export function hasVisibleOverlay(o: LiveOverlays): boolean {
   const v = visibleOverlays(o);
-  return v.logo || v.qr || v.banner;
+  return v.logo || v.qr || v.banner || v.verse;
 }
 
 /**
@@ -156,4 +158,47 @@ export function transitionFrame(from: SceneKind, to: SceneKind, tau: number, mod
 /** A scene change is animated only when something visible changes (camera → camera is not a transition). */
 export function needsTransition(from: SceneKind, to: SceneKind, mode: TransitionMode): boolean {
   return mode !== "cut" && !(from === "camera" && to === "camera");
+}
+
+// --- verse banner fade (smooth appear/disappear, zero flicker across ayah updates) ---------------------------------
+export const VERSE_FADE_IN_MS = 350;
+export const VERSE_FADE_OUT_MS = 400;
+
+export interface VerseFadeState {
+  /** Last verse shown (retained while fading out so text does not vanish before alpha reaches 0). */
+  displayed: VersePosition | null;
+  /** Linear fade progress in [0, 1]. */
+  progress: number;
+  /** Timestamp of the previous frame (ms). */
+  lastTickMs: number | null;
+}
+
+export const newVerseFadeState = (): VerseFadeState => ({
+  displayed: null,
+  progress: 0,
+  lastTickMs: null,
+});
+
+/**
+ * Advances the verse banner fade at `nowMs` toward `target`.
+ * - Non-null `target`: updates `displayed` immediately (no flicker across ayah updates) and fades `progress` -> 1.
+ * - Null `target`: holds `displayed` while fading `progress` -> 0, then clears `displayed`.
+ * Returns the eased alpha in [0, 1] to draw the verse layer with.
+ */
+export function stepVerseFade(state: VerseFadeState, target: VersePosition | null, nowMs: number): number {
+  const dt = state.lastTickMs === null ? 0 : Math.max(0, nowMs - state.lastTickMs);
+  state.lastTickMs = nowMs;
+
+  if (target !== null) {
+    const appearing = state.displayed === null && state.progress === 0;
+    state.displayed = target;
+    state.progress = appearing ? 0 : state.progress >= 1 ? 1 : clip(state.progress + dt / VERSE_FADE_IN_MS);
+  } else if (state.progress > 0) {
+    state.progress = clip(state.progress - dt / VERSE_FADE_OUT_MS);
+    if (state.progress === 0) state.displayed = null;
+  } else {
+    state.displayed = null;
+  }
+
+  return easeInOut(state.progress);
 }

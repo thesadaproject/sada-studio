@@ -105,12 +105,14 @@ export interface StreamMeta {
 
 export type TransitionMode = "fade" | "cut";
 export type OverlayCorner = "tl" | "tr" | "bl" | "br";
-export type OverlayKind = "qr" | "banner" | "logo";
+export type OverlayKind = "qr" | "banner" | "logo" | "verse";
 
 export interface LiveOverlays {
   qr: { visible: boolean; url: string; label: string; corner: OverlayCorner };
   banner: { visible: boolean; title: string; subtitle: string };
   logo: { visible: boolean };
+  /** Absent on older servers: treated as `{ visible: false }`. */
+  verse?: { visible: boolean };
 }
 
 /**

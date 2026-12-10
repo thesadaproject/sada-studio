@@ -90,4 +90,37 @@ describe("overlay geometry (same numbers as scenes.py)", () => {
     expect(l.logo).toMatchObject({ x: 60, y: 45, d: 111, ring: 2, size: 111 + 18 });
     expect(l.qr).toMatchObject({ cell: 7, qrPx: 203, pad: 15, w: 233, x: 1920 - 60 - 233, y: 60 });
   });
+
+  it("places the verse lower-third in safe margins and stacks it above the free banner without overlap", () => {
+    const verse = { arabic: "الفاتحة", subtitle: "Sourate Al-Faatiha · verset 3" };
+    const alone = layoutOverlays(ov({ verse: { visible: true } }), 1280, 720, measure, qr25, verse);
+    expect(alone.verse).toMatchObject({ x0: 56, y0: 590, y1: 674, bar: 5, radius: 6 });
+    expect(alone.verse!.title.text).toBe("الفاتحة");
+    expect(alone.verse!.sub!.text).toBe("Sourate Al-Faatiha · verset 3");
+
+    const stacked = layoutOverlays(
+      ov({ banner: { visible: true, title: "Collecte", subtitle: "Après la prière" }, verse: { visible: true } }),
+      1280,
+      720,
+      measure,
+      qr25,
+      verse,
+    );
+    expect(stacked.banner).not.toBeNull();
+    expect(stacked.verse).not.toBeNull();
+    // Stacked strictly above the free banner with a 12 px gap (no overlap).
+    expect(stacked.verse!.y1).toBe(stacked.banner!.y0 - 12);
+    expect(stacked.verse!.y0).toBe(stacked.verse!.y1 - 84);
+
+    // Avoids bottom-left QR card horizontally when both occupy the bottom-left zone.
+    const withBlQr = layoutOverlays(
+      ov({ qr: { visible: true, url: "https://x.fr", label: "", corner: "bl" }, verse: { visible: true } }),
+      1280,
+      720,
+      measure,
+      qr25,
+      verse,
+    );
+    expect(withBlQr.verse!.x0).toBeGreaterThan(withBlQr.qr!.x + withBlQr.qr!.w);
+  });
 });

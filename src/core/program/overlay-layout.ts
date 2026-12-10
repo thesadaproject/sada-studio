@@ -224,18 +224,70 @@ export function bannerLayout(sc: Scale, title: string, subtitle: string, maxRigh
   };
 }
 
+export interface VerseOverlayContent {
+  arabic: string;
+  subtitle: string;
+}
+
+/**
+ * Compact lower-third for the live recitation verse overlay: same green panel, gold left bar, rounded right corners
+ * and safe margins as `_overlay_banner`. Stacks above `banner` when both are visible.
+ */
+export function verseBannerLayout(
+  sc: Scale,
+  arabic: string,
+  subtitle: string,
+  y1: number,
+  x0: number,
+  maxRight: number,
+  measure: Measure,
+): BannerLayout {
+  const { px } = sc;
+  const h = px(84);
+  const y0 = y1 - h;
+  const tx = x0 + px(5) + px(20);
+  const maxX1 = Math.max(tx + px(160), maxRight);
+  const maxText = maxX1 - px(22) - tx;
+  const fA = fitFont(measure, arabic, "serif", 600, px(32), maxText);
+  const fS = fitFont(measure, subtitle, "sans", 600, px(21), maxText);
+  const sub = ellipsize(measure, subtitle, fS, maxText);
+  const wText = Math.max(measure(arabic, fA), measure(sub, fS));
+  const x1 = Math.trunc(Math.min(maxX1, tx + wText + px(26)));
+  return {
+    x0,
+    y0,
+    x1,
+    y1,
+    radius: px(6),
+    bar: px(5),
+    shadowDy: px(4),
+    shadowBlur: px(10),
+    title: { text: arabic, font: fA, x: tx, y: y0 + px(38), anchor: "ls", color: IVORY },
+    sub: { text: sub, font: fS, x: tx, y: y0 + px(68), anchor: "ls", color: IVORY_DIM },
+  };
+}
+
 export interface OverlayLayout {
   logo: MedallionLayout | null;
   banner: BannerLayout | null;
   qr: (QrCardLayout & { url: string; corner: OverlayCorner }) | null;
+  verse: BannerLayout | null;
 }
 
 /**
  * `render_overlays`: logo top-left (top-right when the QR takes the top-left corner), banner at the bottom left
- * (narrowed when the QR sits bottom-right), QR card in its corner, 40 px from the edges.
+ * (narrowed when the QR sits bottom-right), QR card in its corner, 40 px from the edges, and compact verse
+ * lower-third stacked above the free banner when both are shown.
  * `qrModules(url)`: modules per side of the code for that URL.
  */
-export function layoutOverlays(o: LiveOverlays, W: number, H: number, measure: Measure, qrModules: (url: string) => number): OverlayLayout {
+export function layoutOverlays(
+  o: LiveOverlays,
+  W: number,
+  H: number,
+  measure: Measure,
+  qrModules: (url: string) => number,
+  verseContent: VerseOverlayContent | null = null,
+): OverlayLayout {
   const sc = scaleFor(W, H);
   const { px } = sc;
   const vis = visibleOverlays(o);
@@ -260,5 +312,15 @@ export function layoutOverlays(o: LiveOverlays, W: number, H: number, measure: M
     if (qr && corner === "br") maxRight = W - margin - qr.w - px(24);
     banner = bannerLayout(sc, o.banner.title.trim(), String(o.banner.subtitle ?? ""), maxRight, measure);
   }
-  return { logo, banner, qr };
+  let verse: BannerLayout | null = null;
+  if (verseContent && verseContent.arabic.trim() !== "" && verseContent.subtitle.trim() !== "") {
+    const y1 = banner ? banner.y0 - px(12) : H - px(46);
+    const y0 = y1 - px(84);
+    const qrOverlapsY = qr !== null && y0 < qr.y + qr.h && y1 > qr.y;
+    const x0 = qr && qrOverlapsY && corner === "bl" ? qr.x + qr.w + px(20) : px(56);
+    let maxRight = W - px(56);
+    if (qr && qrOverlapsY && corner === "br") maxRight = W - margin - qr.w - px(24);
+    verse = verseBannerLayout(sc, verseContent.arabic.trim(), verseContent.subtitle.trim(), y1, x0, maxRight, measure);
+  }
+  return { logo, banner, qr, verse };
 }

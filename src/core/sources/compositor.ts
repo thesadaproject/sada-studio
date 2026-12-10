@@ -6,15 +6,18 @@ import {
   localCompositing,
   needsTransition,
   newTransitionFrame,
+  newVerseFadeState,
   programNeedsCanvas,
+  stepVerseFade,
   TRANSITION_WAIT_MS,
   transitionFrame,
   type LayerFrame,
 } from "../program/logic";
 import { palette } from "../program/overlay-layout";
-import { cssFont, OverlayPainter, OVERLAY_FONTS } from "../program/overlay-painter";
+import { cssFont, formatVerseOverlay, OverlayPainter, OVERLAY_FONTS } from "../program/overlay-painter";
 import { ProgramAssets, type FrameSink, type ProgramIO } from "../program/program-assets";
 import type { ProgramView } from "../program/types";
+import type { VersePosition } from "../recitation/types";
 import { computeBrowserSourceRect, DEFAULT_BROWSER_SOURCE } from "./browser-source";
 import { chooseOutput, nextCanvasSize, streamKey, type CompositorDemand, type OutputMode } from "./compositor-logic";
 import { FrameCanvas } from "./frame-canvas";
@@ -97,6 +100,9 @@ export class StudioSceneCompositor implements SceneCompositor, OutputCompositor 
   private programTimer: ReturnType<typeof setInterval> | null = null;
   private active = false;
   private readonly activeListeners = new Set<() => void>();
+  private verse: VersePosition | null = null;
+  private verseFade = newVerseFadeState();
+  private lastVerseKey = "";
 
   constructor(opts: { io?: ProgramIO } = {}) {
     this.io = opts.io ?? null;
@@ -164,6 +170,17 @@ export class StudioSceneCompositor implements SceneCompositor, OutputCompositor 
     return this.rehearsal || this.forceLocal;
   }
 
+  /** Live recitation verse detected locally (null when hidden/not locked). Drawn only when `overlays.verse.visible` and local compositing. */
+  setVerse(verse: VersePosition | null): void {
+    const same =
+      this.verse === verse ||
+      (this.verse !== null && verse !== null && this.verse.surah === verse.surah && this.verse.ayah === verse.ayah);
+    if (same) return;
+    this.verse = verse ? { surah: verse.surah, ayah: verse.ayah } : null;
+    this.overlaysDirty = true;
+    this.updateActive();
+  }
+
   /** The canvas is needed by the programme (something drawn over or instead of the camera, or a transition running). */
   programActive(): boolean {
     return this.active;
@@ -188,7 +205,8 @@ export class StudioSceneCompositor implements SceneCompositor, OutputCompositor 
   }
 
   private updateActive(): void {
-    const active = this.io !== null && programNeedsCanvas(this.program, this.composesLocally, this.transition !== null);
+    const verseFading = this.verseFade.progress > 0;
+    const active = this.io !== null && programNeedsCanvas(this.program, this.composesLocally, this.transition !== null || verseFading);
     if (active === this.active) return;
     this.active = active;
     for (const cb of this.activeListeners) cb();
@@ -286,6 +304,8 @@ export class StudioSceneCompositor implements SceneCompositor, OutputCompositor 
     this.assets = null;
     this.overlays = null;
     this.overlaysDirty = true;
+    this.verseFade = newVerseFadeState();
+    this.lastVerseKey = "";
     this.fallbacks.clear();
     if (this.baseVideo) {
       this.baseVideo.srcObject = null;
@@ -397,18 +417,30 @@ export class StudioSceneCompositor implements SceneCompositor, OutputCompositor 
 
     const browser = this.browserConfig.visible && this.hasBrowserFrame ? this.browser!.canvas : null;
     const incoming = local && view.sceneKind !== "camera" ? this.sceneImage(view.scene, view.sceneKind, cw, ch) : null;
+    const verseTarget = local && view.overlays.verse?.visible ? this.verse : null;
+    const wasVerseFading = this.verseFade.progress > 0;
+    const verseAlpha = stepVerseFade(this.verseFade, verseTarget, performance.now());
+    if (wasVerseFading && this.verseFade.progress === 0) this.updateActive();
+    const verseDisplayed = this.verseFade.displayed;
+    const verseContent = verseDisplayed ? formatVerseOverlay(verseDisplayed) : null;
+    const verseKey = verseContent ? `${verseContent.arabic}|${verseContent.subtitle}` : "";
+    if (verseKey !== this.lastVerseKey) {
+      this.lastVerseKey = verseKey;
+      this.overlaysDirty = true;
+    }
     if (local && this.overlaysDirty && this.overlays) {
       this.overlaysDirty = false;
       const logo = this.assets!.logo();
-      this.overlays.update(view.overlays, cw, ch, logo, logo ? "logo" + String(logo.width) : "", view.darkGreen, this.fontsEpoch);
+      this.overlays.update(view.overlays, cw, ch, logo, logo ? "logo" + String(logo.width) : "", view.darkGreen, this.fontsEpoch, verseContent);
     }
+    const hasOverlays = Boolean(this.overlays && (!this.overlays.isEmpty || (!this.overlays.isVerseEmpty && verseAlpha > 0)));
     const layers = layerOrder({
       local,
       browser: browser === null ? "none" : this.browserConfig.mode === "fullscreen" ? "fullscreen" : "overlay",
       sceneIn: local ? view.sceneKind : "camera",
       sceneOut,
       sceneInOpaque: incoming !== null && inFrame.visible && inFrame.alpha >= 1 && inFrame.dy === 0,
-      overlays: Boolean(this.overlays && !this.overlays.isEmpty),
+      overlays: hasOverlays,
     });
 
     ctx.fillStyle = "#000000";
@@ -428,7 +460,12 @@ export class StudioSceneCompositor implements SceneCompositor, OutputCompositor 
           this.drawBrowser(ctx, browser!, cw, ch);
           break;
         case "overlays":
-          ctx.drawImage(this.overlays!.canvas, 0, 0, cw, ch);
+          if (!this.overlays!.isEmpty) ctx.drawImage(this.overlays!.canvas, 0, 0, cw, ch);
+          if (!this.overlays!.isVerseEmpty && verseAlpha > 0) {
+            ctx.globalAlpha = Math.min(1, verseAlpha);
+            ctx.drawImage(this.overlays!.verseCanvas, 0, 0, cw, ch);
+            ctx.globalAlpha = 1;
+          }
           break;
       }
     }

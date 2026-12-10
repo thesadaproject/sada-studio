@@ -130,7 +130,7 @@ export const setOverlay = (kind: OverlayKind, payload: Record<string, unknown>):
 
 /** The payload that shows/hides (`toggle`) or re-sends (`apply`) an overlay with the texts typed by the operator. */
 export function overlayPayload(state: RegieRootState, kind: OverlayKind, mode: "toggle" | "apply"): Record<string, unknown> {
-  const current = selectView(state).overlays[kind].visible;
+  const current = selectView(state).overlays[kind]?.visible ?? false;
   const visible = mode === "toggle" ? !current : current;
   const d = state.regie.drafts;
   if (kind === "qr") return { visible, url: d.qr.url, label: d.qr.label, corner: d.qr.corner };

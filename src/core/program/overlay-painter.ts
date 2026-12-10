@@ -4,6 +4,9 @@
  * compositor then lays the canvas over each frame with one `drawImage`.
  */
 import type { LiveOverlays } from "../api/types";
+import { t } from "../messages";
+import { getSurah } from "../recitation/surahs";
+import type { VersePosition } from "../recitation/types";
 import {
   GOLD,
   layoutOverlays,
@@ -17,13 +20,24 @@ import {
   type QrCardLayout,
   type Rgb,
   type TextLayout,
+  type VerseOverlayContent,
 } from "./overlay-layout";
 import { encodeQr, type QrMatrix } from "./qr";
 
+/** Formats a detected surah/ayah into the Arabic title and localized subtitle drawn on the verse banner. */
+export function formatVerseOverlay(pos: VersePosition): VerseOverlayContent | null {
+  const surah = getSurah(pos.surah);
+  if (!surah) return null;
+  return {
+    arabic: surah.arabic,
+    subtitle: t("verse.banner", { surah: surah.transliteration, ayah: pos.ayah }),
+  };
+}
+
 /** The application's own fonts (EB Garamond for titles, Source Sans 3 for text), as the engine's; Arabic falls back. */
 export const FONT_FAMILIES: Record<FontSpec["family"], string> = {
-  serif: '"EB Garamond", "Amiri", Georgia, serif',
-  sans: '"Source Sans 3 Variable", "Source Sans 3", "Noto Naskh Arabic", "Segoe UI", Arial, sans-serif',
+  serif: '"EB Garamond", "Amiri", "Noto Naskh Arabic", "Geeza Pro", Georgia, serif',
+  sans: '"Source Sans 3 Variable", "Source Sans 3", "Noto Naskh Arabic", "Geeza Pro", "Segoe UI", Arial, sans-serif',
 };
 export const cssFont = (f: FontSpec) => `${f.weight} ${f.size}px ${FONT_FAMILIES[f.family]}`;
 /** The faces to load before the first drawing (fontsource registers them lazily). */
@@ -35,9 +49,13 @@ type Ctx = CanvasRenderingContext2D;
 
 export class OverlayPainter {
   readonly canvas: HTMLCanvasElement;
+  /** Separate layer for the verse banner so the compositor can fade it in/out without redrawing per frame. */
+  readonly verseCanvas: HTMLCanvasElement;
   private readonly ctx: Ctx;
+  private readonly verseCtx: Ctx;
   private key = "";
   private empty = true;
+  private verseEmpty = true;
   private qr: { url: string; matrix: QrMatrix } | null = null;
   private emblem: HTMLCanvasElement | null = null;
   private emblemKey = "";
@@ -47,19 +65,38 @@ export class OverlayPainter {
     const ctx = this.canvas.getContext("2d");
     if (!ctx) throw new Error("2D canvas context unavailable");
     this.ctx = ctx;
+
+    this.verseCanvas = document.createElement("canvas");
+    const verseCtx = this.verseCanvas.getContext("2d");
+    if (!verseCtx) throw new Error("2D canvas context unavailable");
+    this.verseCtx = verseCtx;
   }
 
-  /** True when nothing is drawn (no visible overlay). */
+  /** True when nothing is drawn on the main overlay canvas (logo, banner, QR). */
   get isEmpty(): boolean {
     return this.empty;
   }
 
+  /** True when nothing is drawn on the verse banner layer. */
+  get isVerseEmpty(): boolean {
+    return this.verseEmpty;
+  }
+
   /**
-   * Redraws the layer if anything changed. `logoKey` identifies the logo picture (its ETag), `epoch` anything else
+   * Redraws the layers if anything changed. `logoKey` identifies the logo picture (its ETag), `epoch` anything else
    * that invalidates the drawing (fonts loaded).
    */
-  update(o: LiveOverlays, W: number, H: number, logo: CanvasImageSource | null, logoKey: string, darkGreen: string | undefined, epoch: number): void {
-    const key = JSON.stringify([o, W, H, logo ? logoKey : "", darkGreen ?? "", epoch]);
+  update(
+    o: LiveOverlays,
+    W: number,
+    H: number,
+    logo: CanvasImageSource | null,
+    logoKey: string,
+    darkGreen: string | undefined,
+    epoch: number,
+    verse: VerseOverlayContent | null = null,
+  ): void {
+    const key = JSON.stringify([o, W, H, logo ? logoKey : "", darkGreen ?? "", epoch, verse]);
     if (key === this.key) return;
     this.key = key;
     const c = this.canvas;
@@ -69,8 +106,16 @@ export class OverlayPainter {
     } else {
       this.ctx.clearRect(0, 0, W, H);
     }
-    const layout = layoutOverlays(o, W, H, (text, font) => this.measure(text, font), (url) => this.qrMatrix(url).size);
+    const vc = this.verseCanvas;
+    if (vc.width !== W || vc.height !== H) {
+      vc.width = W;
+      vc.height = H;
+    } else {
+      this.verseCtx.clearRect(0, 0, W, H);
+    }
+    const layout = layoutOverlays(o, W, H, (text, font) => this.measure(text, font), (url) => this.qrMatrix(url).size, verse);
     this.empty = !layout.logo && !layout.banner && !layout.qr;
+    this.verseEmpty = !layout.verse;
     this.paint(layout, logo, palette(darkGreen));
   }
 
@@ -87,10 +132,11 @@ export class OverlayPainter {
 
   private paint(l: OverlayLayout, logo: CanvasImageSource | null, pal: ReturnType<typeof palette>): void {
     const ctx = this.ctx;
-    // Same order as render_overlays: logo, banner, QR.
+    // Same order as render_overlays: logo, banner, QR. Verse lives on its own layer for smooth fade in/out.
     if (l.logo) this.medallion(ctx, l.logo, logo, pal);
     if (l.banner) this.banner(ctx, l.banner, pal.panel);
     if (l.qr) this.qrCard(ctx, l.qr, this.qrMatrix(l.qr.url), pal.panel);
+    if (l.verse) this.banner(this.verseCtx, l.verse, pal.panel);
   }
 
   private medallion(ctx: Ctx, m: MedallionLayout, logo: CanvasImageSource | null, pal: ReturnType<typeof palette>): void {

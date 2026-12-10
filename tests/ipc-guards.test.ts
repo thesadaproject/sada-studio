@@ -41,6 +41,7 @@ describe("parseRegieCommand", () => {
 describe("parseOverlay", () => {
   it("keeps exactly the known fields", () => {
     expect(parseOverlay("logo", { visible: true, extra: 1 })).toEqual({ kind: "logo", payload: { visible: true } });
+    expect(parseOverlay("verse", { visible: true, extra: 1 })).toEqual({ kind: "verse", payload: { visible: true } });
     expect(parseOverlay("banner", { visible: true, title: "t", subtitle: "s", x: 1 })?.payload).toEqual({ visible: true, title: "t", subtitle: "s" });
     expect(parseOverlay("qr", { visible: false, url: "https://a.b", label: "l", corner: "br" })?.payload).toEqual({
       visible: false, url: "https://a.b", label: "l", corner: "br",
@@ -50,6 +51,7 @@ describe("parseOverlay", () => {
     expect(parseOverlay("../x", { visible: true })).toBeNull();
     expect(parseOverlay("logo", null)).toBeNull();
     expect(parseOverlay("logo", { visible: "yes" })).toBeNull();
+    expect(parseOverlay("verse", { visible: "yes" })).toBeNull();
     expect(parseOverlay("banner", { visible: true, title: "x".repeat(121), subtitle: "" })).toBeNull();
     expect(parseOverlay("qr", { visible: true, url: "u", label: "l", corner: "center" })).toBeNull();
   });

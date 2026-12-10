@@ -21,6 +21,8 @@ extraResources:
   - { from: build/icon.png, to: icon.png }
 mac:
   files:
+    - out/**/*
+    - package.json
     - "!node_modules/onnxruntime-node/bin/napi-v*/{linux,win32}"
     - "!node_modules/onnxruntime-node/bin/napi-v*/{linux,win32}/**"
   category: public.app-category.video
@@ -50,6 +52,8 @@ dmg:
   title: Sada Studio ${version}
 win:
   files:
+    - out/**/*
+    - package.json
     - "!node_modules/onnxruntime-node/bin/napi-v*/{darwin,linux}"
     - "!node_modules/onnxruntime-node/bin/napi-v*/{darwin,linux}/**"
     - "!node_modules/onnxruntime-node/bin/napi-v*/win32/arm64"
@@ -73,6 +77,8 @@ nsis:
   runAfterFinish: true
 linux:
   files:
+    - out/**/*
+    - package.json
     - "!node_modules/onnxruntime-node/bin/napi-v*/{darwin,win32}"
     - "!node_modules/onnxruntime-node/bin/napi-v*/{darwin,win32}/**"
     - "!node_modules/onnxruntime-node/bin/napi-v*/linux/arm64"

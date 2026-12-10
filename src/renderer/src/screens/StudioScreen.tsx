@@ -25,6 +25,7 @@ import { runControlAction, type ControlContext } from "../control-actions";
 import { createStudioStore, muteWarningText, selectProgramView, storeControl, useStoreValue, watchProgramView } from "../store";
 import { toggleMic } from "@core/regie/thunks";
 import { useLocalSources } from "../local-sources";
+import { useRecitation } from "../recitation";
 import { RegiePanel } from "../components/RegiePanel";
 import { RegiePreviewLayer } from "../components/RegiePreviewLayer";
 import { SetupProgramView } from "../components/SetupProgramView";
@@ -252,6 +253,13 @@ export function StudioScreen({ kiosk }: { kiosk: KioskSnapshot }) {
   useEffect(() => compositor.setForceLocal(wantPreview), [compositor, wantPreview]);
   useKeeper(previewSession, wantPreview, sourceOptions, PREVIEW_KEEPER_OPTIONS);
   const previewing = previewSnapshot.state.status === "live";
+  // Real-time Quran recitation tracking: runs only while publishing (live, preview, or setup rehearsal) and verse overlay is on.
+  const recitation = useRecitation({
+    enabled: (active || previewing || setup.wanted) && Boolean(program.overlays.verse?.visible),
+    stream,
+    muted: mic.muted,
+    compositor,
+  });
   // With the IP camera, the PC's own devices do not matter: the capture's tracks are what counts.
   const health = useHealth(
     kiosk,
@@ -477,7 +485,12 @@ export function StudioScreen({ kiosk }: { kiosk: KioskSnapshot }) {
               While the setup mode is being entered it is not mounted: its first read would still address the live. */}
           {(!setup.wanted || setup.state) && (
             <Provider store={regieStore}>
-              <RegiePanel key={setup.wanted ? "setup" : "live"} localSources={local.props} audio={{ level, muted: mic.muted, onToggleMute: toggleMute, error: muteWarningText(mic) }} />
+              <RegiePanel
+                key={setup.wanted ? "setup" : "live"}
+                localSources={local.props}
+                audio={{ level, muted: mic.muted, onToggleMute: toggleMute, error: muteWarningText(mic) }}
+                recitation={recitation}
+              />
             </Provider>
           )}
           <ProjectorPanel stream={stream} onAir={onAir} prefs={prefs} setPrefs={update} />

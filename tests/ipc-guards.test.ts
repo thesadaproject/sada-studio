@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   isDesktopSourceId,
@@ -138,6 +139,15 @@ describe("parseRecitationAudioChunk", () => {
     const fromU8 = parseRecitationAudioChunk(new Uint8Array(f.buffer));
     expect(fromU8).toBeInstanceOf(Float32Array);
     expect([...fromU8!]).toEqual([0.25, -0.5, 0.75]);
+  });
+
+  it("accepts the shape the preload posts: a structured-cloned Float32Array, not a transferred buffer", () => {
+    const cloned: unknown = structuredClone(new Float32Array([0.25, -0.5]));
+    expect([...parseRecitationAudioChunk(cloned)!]).toEqual([0.25, -0.5]);
+    // `MessagePortMain` receives a transferred ArrayBuffer as null: the preload must never use a transfer list.
+    const preload = readFileSync(new URL("../src/preload/index.ts", import.meta.url), "utf8");
+    expect(preload).toContain("recitationPort.postMessage(new Float32Array(pcm));");
+    expect(preload).not.toMatch(/recitationPort\.postMessage\([^)]*\[/);
   });
 
   it("refuses empty, misaligned, oversized, or non-buffer payloads", () => {

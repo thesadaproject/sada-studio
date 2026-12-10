@@ -50,8 +50,8 @@ const bridge: StudioBridge = {
     stop: () => ipcRenderer.invoke("recitation:stop"),
     pushAudio: (pcm) => {
       if (!recitationPort || !(pcm instanceof Float32Array) || pcm.length === 0 || pcm.length > MAX_RECITATION_SAMPLES) return;
-      const copy = new Float32Array(pcm);
-      recitationPort.postMessage(copy.buffer, [copy.buffer]);
+      // Copied, never transferred: a transferred ArrayBuffer reaches the main process (`MessagePortMain`) as null.
+      recitationPort.postMessage(new Float32Array(pcm));
     },
     onEvent: (cb) => {
       const listener = (_e: unknown, e: RecitationEvent) => cb(e);

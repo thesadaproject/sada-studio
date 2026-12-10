@@ -42,7 +42,8 @@ It replaces OBS for mosques that use the hosted version of Sadā: nothing to con
 - **Local sources**: a web page (counter, donation widget) and a screen or window share, composed with the
   camera; the sound of both is mixed with the microphone, with a volume per source.
 - **Live Quran verse overlay**: offline on-device recitation tracking powered by Tilawa shows the current surah
-  and ayah on air during Tarawih and recitations (see [`docs/recitation.md`](docs/recitation.md)).
+  and ayah on air during Tarawih and recitations, and can make the Quran text on the mosque's screens follow the imam
+  (see [`docs/recitation.md`](docs/recitation.md)).
 - **Shortcuts and Stream Deck**: global keyboard shortcuts and a local control API (see
   [Remote control](#remote-control-shortcuts-and-stream-deck)).
 - **Receiver mode (Sada Screen)**: turn a mini-PC plugged into a TV inside the mosque into an unattended,

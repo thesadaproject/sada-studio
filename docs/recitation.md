@@ -3,20 +3,62 @@
 During a live broadcast (especially Tarawih), Sadā Studio can follow the Quran recitation in real time, for two
 independent uses:
 
-- an on-air lower-third banner showing the current surah and ayah (Arabic surah name + `Sourate <name> · verset <n>`);
+- an on-air **subtitle** of the verse being recited, at the bottom of the picture, the imam staying full frame;
 - the Quran text on the mosque's screens (the back office's `/ecran` page), following the imam word by word.
 
-The banner label follows the language of the Studio interface: the server gives the application no stream or mosque
+The surah tag follows the language of the Studio interface: the server gives the application no stream or mosque
 language to follow.
+
+## The on-air subtitle
+
+A panel in the mosque green, centred above the bottom margin (the mobile apps cover the corners and the bottom):
+
+- the ayah in Uthmani Arabic (Amiri Quran, the same face and the same open-tanween display fix as the mosque's
+  screens), the recited word lit in gold, the words already recited dimmed;
+- underneath, the French translation (Hamidullah) when the heartbeat reply says
+  `config.recitation_translation: "ar_fr"` (the default when missing); `"ar"` shows the Arabic alone;
+- astride the top edge, a tag `Sourate An-Najm · 53:3`.
+
+It is drawn only when `overlays.verse.visible` and Studio composes the programme. It stacks above the free banner and
+narrows, still centred, beside a QR card in a bottom corner.
+
+**Long ayahs.** At most two Arabic lines are shown. The ayah is laid out once; the page of two lines turns when the
+recitation leaves it, so no word ever moves from one word to the next. The last page keeps two lines (it may repeat
+one), so the panel keeps its height. The French is at most two lines: it is cut where the Arabic pages are cut (by
+proportion of the words, preferably at a punctuation mark) and, when a part is still too long, cut again and turned as
+the recitation advances. All of the translation is shown, with `…` marking a continuation. Hamidullah is not aligned
+word for word with the Arabic: the correspondence is approximate by construction.
+
+**Changes.** The highlight slides from word to word (180 ms); a new page or ayah fades through (320 ms) while the panel
+glides to its new size; a hidden position fades the whole subtitle out.
+
+**Fallback.** The compact lower-left banner (Arabic surah name + `Sourate <name> · verset <n>`) is shown instead when
+the text is not available: a server without the text route, no network before the surah was ever fetched, an ayah the
+text does not have, or the Quran font failing to load.
+
+### The text
+
+`GET {baseUrl}/api/v1/studio/quran/{surah}` (device auth), read only by `SadaHttpApi.getQuranSurah`:
+
+```json
+{"surah": 53, "name_ar": "…", "name_translit": "An-Najm", "ayahs": [{"words": ["…"], "fr": "…"}]}
+```
+
+`words[n - 1]` is the word `n` of a recitation position. The surah being recited is fetched when it becomes current,
+and the next one ahead of time. The main process keeps it in memory and in `<userData>/quran/<surah>.json`: a cached
+copy is used at once, so a live without network still has the text, and revalidated in the background
+(`If-None-Match`, `Cache-Control: max-age`). A `404` means an older server (asked again after 10 minutes). Nothing
+waits on the network: after 1.5 s without the text the compact banner stands in, and the subtitle replaces it when the
+text arrives.
 
 ## When it runs
 
 Inference runs only while Studio is publishing (live, control-room preview or setup rehearsal), and only if there is
 something to feed:
 
-- the banner: `overlays.verse.visible` is on, the server knows the overlay (its overlays carry a `verse` entry) and
+- the subtitle: `overlays.verse.visible` is on, the server knows the overlay (its overlays carry a `verse` entry) and
   Studio composes the programme (`compositing: "studio"`, preview or rehearsal);
-- or the screens: the heartbeat reply says `config.recitation_screens: true` (missing means `false`). The banner is
+- or the screens: the heartbeat reply says `config.recitation_screens: true` (missing means `false`). The subtitle is
   drawn only when the overlay is visible.
 
 The rule is `recitationDemand` (`src/core/recitation/demand.ts`).
@@ -27,7 +69,7 @@ The rule is `recitationDemand` (`src/core/recitation/demand.ts`).
 programme audio track ─ AudioWorklet (16 kHz mono, 100 ms) ─ MessagePort ─▶ main ─▶ utilityProcess (Tilawa)
                                                                                          │ position events
 renderer: smoother ◀─────────────────────────────────────────── main ◀────────────────────┘
-   ├─ verse ─▶ compositor (on-air banner)
+   ├─ {surah, ayah, word} + text ─▶ compositor (on-air subtitle)
    └─ {surah, ayah, word} ─▶ main ─▶ POST {baseUrl}/api/v1/studio/live/recitation ─▶ screens
 ```
 
@@ -74,6 +116,7 @@ The Régie status line adds `écrans : texte affiché` while the screens follow 
 - **Audio never leaves the computer.** All downsampling and neural inference run strictly offline on-device.
 - When the mosque shows the text on its screens, **only surah, ayah and word numbers** (and a sequence number) are
   sent, to the mosque's own Sadā server. Otherwise nothing about the recitation leaves the machine.
+- The surah numbers of the text requests also reach that server, when the subtitle is shown.
 - **Telemetry is hard-disabled**: `TILAWA_TELEMETRY=0` is set in the worker environment and `createTilawa` is called
   with `{ telemetry: false }`.
 - The only third-party network traffic is the one-time download of the acoustic model weights (~68 MB).
@@ -104,4 +147,7 @@ The Régie status line adds `écrans : texte affiché` while the screens follow 
 - **Acoustic model weights**: licensed under **CC BY 4.0**, trained on public Quran recitation datasets including
   **tlog** (`tarteel-ai/tlog`, by Tarteel, CC BY 4.0) — see `@tilawa/core/NOTICE.md` for the complete dataset list.
 - **Quran text**: derived from the Uthmani text by **Tanzil** ([tanzil.net](https://tanzil.net)).
+- **Amiri Quran** font: [aliftype/amiri](https://github.com/aliftype/amiri), SIL Open Font License 1.1, bundled through
+  `@fontsource/amiri-quran`.
+- **French translation**: Muhammad Hamidullah, served by the Sadā server.
 - **ONNX Runtime** (`onnxruntime-node`, MIT).

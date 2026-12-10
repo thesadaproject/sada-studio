@@ -41,6 +41,8 @@ It replaces OBS for mosques that use the hosted version of Sadā: nothing to con
   the camera comes back.
 - **Local sources**: a web page (counter, donation widget) and a screen or window share, composed with the
   camera; the sound of both is mixed with the microphone, with a volume per source.
+- **Live Quran verse overlay**: offline on-device recitation tracking powered by Tilawa shows the current surah
+  and ayah on air during Tarawih and recitations (see [`docs/recitation.md`](docs/recitation.md)).
 - **Shortcuts and Stream Deck**: global keyboard shortcuts and a local control API (see
   [Remote control](#remote-control-shortcuts-and-stream-deck)).
 - **Receiver mode (Sada Screen)**: turn a mini-PC plugged into a TV inside the mosque into an unattended,
@@ -139,6 +141,16 @@ The server contract is in [`docs/studio-devices.md`](https://github.com/thesadap
 of the Sadā repository.
 
 Building installers and publishing updates: [`docs/releasing.md`](docs/releasing.md).
+
+## Third-party credits
+
+- **Tilawa** ([`@tilawa/core`](https://github.com/yazinsai/tilawa) by yazinsai, MIT): offline on-device Quran
+  recitation tracking engine.
+- **Tilawa acoustic model weights**: licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/),
+  trained on public Quran recitation datasets including **tlog** (`tarteel-ai/tlog`, by Tarteel, CC BY 4.0) and
+  other open corpora listed in `@tilawa/core`'s `NOTICE.md`.
+- **Tanzil** ([tanzil.net](https://tanzil.net)): Uthmani Quran text from which the recitation reference is derived.
+- **ONNX Runtime** ([`microsoft/onnxruntime`](https://github.com/microsoft/onnxruntime), MIT): local neural inference.
 
 ## License
 

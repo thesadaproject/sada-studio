@@ -37,9 +37,11 @@ describe("RecitationSmoother thresholds and rules", () => {
     expect(SMOOTHER_THRESHOLDS).toEqual({
       minConfidence: 0.55,
       surahChangeConsecutive: 2,
+      minEventSpacingMs: 500,
       maxImmediateAyahJump: 2,
       largeJumpPersistMs: 4_000,
       silenceHideMs: 10_000,
+      candidateTtlMs: 15_000,
     });
   });
 
@@ -66,12 +68,42 @@ describe("RecitationSmoother thresholds and rules", () => {
     expect(s.push(locked(5500, 53, 1, 2, 0.85))).toEqual({ surah: 53, ayah: 1 });
   });
 
-  it("ignores non-qualifying events in between without flickering or breaking a real surah transition", () => {
+  it("drops a pending surah change or jump on a non-qualifying event", () => {
     const s = new RecitationSmoother();
-    expect(s.push(locked(1000, 1, 7, 1, 0.8))).toEqual({ surah: 1, ayah: 7 });
-    expect(s.push(locked(2000, 53, 1, 1, 0.7))).toEqual({ surah: 1, ayah: 7 });
-    expect(s.push(locked(2500, 53, 1, 2, 0.4))).toEqual({ surah: 1, ayah: 7 }); // below threshold
-    expect(s.push(locked(3000, 53, 2, 1, 0.85))).toEqual({ surah: 53, ayah: 2 });
+    expect(s.push(locked(1000, 2, 10))).toEqual({ surah: 2, ayah: 10 });
+
+    // Surah change: the low-confidence event in between breaks the "consecutive" pair.
+    expect(s.push(locked(2000, 53, 1, 1))).toEqual({ surah: 2, ayah: 10 });
+    expect(s.push(locked(2600, 53, 1, 2, 0.4))).toEqual({ surah: 2, ayah: 10 });
+    expect(s.push(locked(3200, 53, 1, 3))).toEqual({ surah: 2, ayah: 10 });
+    expect(s.push(locked(3900, 53, 2, 1))).toEqual({ surah: 53, ayah: 2 });
+
+    // Jump: the 4 s must start again after a non-qualifying event.
+    expect(s.push(locked(5000, 53, 40))).toEqual({ surah: 53, ayah: 2 });
+    expect(s.push({ timeMs: 7000, state: "ambiguous", best: null })).toEqual({ surah: 53, ayah: 2 });
+    expect(s.push(locked(9500, 53, 40, 3))).toEqual({ surah: 53, ayah: 2 });
+    expect(s.push(locked(13_500, 53, 41))).toEqual({ surah: 53, ayah: 41 });
+  });
+
+  it("does not count two events of the same inference window as two consecutive ones", () => {
+    const s = new RecitationSmoother();
+    expect(s.push(locked(1000, 1, 7))).toEqual({ surah: 1, ayah: 7 });
+    expect(s.push(locked(2000, 53, 1, 1))).toEqual({ surah: 1, ayah: 7 });
+    expect(s.push(locked(2001, 53, 1, 2))).toEqual({ surah: 1, ayah: 7 });
+    expect(s.push(locked(2499, 53, 1, 3))).toEqual({ surah: 1, ayah: 7 });
+    expect(s.push(locked(2500, 53, 1, 4))).toEqual({ surah: 53, ayah: 1 });
+  });
+
+  it("forgets a pending change that was not confirmed for a long time", () => {
+    const s = new RecitationSmoother();
+    expect(s.push(locked(1000, 2, 10))).toEqual({ surah: 2, ayah: 10 });
+    expect(s.push(locked(2000, 40, 65))).toEqual({ surah: 2, ayah: 10 });
+    expect(s.push(locked(60_000, 40, 65, 2))).toBeNull(); // hidden by silence, and still a first sighting
+    expect(s.push(locked(61_000, 40, 66))).toEqual({ surah: 40, ayah: 66 });
+
+    expect(s.push(locked(62_000, 40, 10))).toEqual({ surah: 40, ayah: 66 });
+    expect(s.push(locked(120_000, 40, 10, 2))).toBeNull();
+    expect(s.push(locked(124_000, 40, 11))).toEqual({ surah: 40, ayah: 11 });
   });
 
   it("accepts intra-surah moves within +/-2 ayahs immediately, and holds jumps > 2 ayahs for 4 s (mutashabihat)", () => {
@@ -105,8 +137,51 @@ describe("RecitationSmoother thresholds and rules", () => {
     expect(s.tick(10999)).toEqual({ surah: 2, ayah: 11 });
     expect(s.tick(11000)).toBeNull();
 
-    // Re-locks immediately when recitation resumes.
-    expect(s.push(locked(25000, 1, 4, 1, 0.7))).toEqual({ surah: 1, ayah: 4 });
+    // Still hidden on the very same word, back at once when the recitation moves on nearby.
+    expect(s.push(locked(12_000, 2, 11, 1))).toBeNull();
+    expect(s.push(locked(25_000, 2, 12, 1))).toEqual({ surah: 2, ayah: 12 });
+  });
+
+  it("keeps the passage in mind after the silence hide: one false lock cannot show up", () => {
+    const s = new RecitationSmoother();
+    expect(s.push(locked(1000, 2, 11))).toEqual({ surah: 2, ayah: 11 });
+    expect(s.tick(11_000)).toBeNull();
+
+    // Another surah still needs two events, a far ayah of the same surah still needs 4 s.
+    expect(s.push(locked(20_000, 40, 65))).toBeNull();
+    expect(s.push(locked(21_000, 2, 90))).toBeNull();
+    expect(s.push(locked(23_000, 2, 90, 3))).toBeNull();
+    expect(s.push(locked(25_000, 2, 90, 6))).toEqual({ surah: 2, ayah: 90 });
+
+    expect(s.tick(40_000)).toBeNull();
+    expect(s.push(locked(41_000, 1, 2))).toBeNull();
+    expect(s.push(locked(42_000, 1, 2, 3))).toEqual({ surah: 1, ayah: 2 });
+
+    // `reset` (tracking stopped) forgets it all.
+    s.reset();
+    expect(s.push(locked(43_000, 53, 1))).toEqual({ surah: 53, ayah: 1 });
+  });
+});
+
+describe("RecitationSmoother word-level position", () => {
+  it("follows the word of accepted events, keeps the last known one otherwise, and is null when hidden", () => {
+    const s = new RecitationSmoother();
+    expect(s.position).toBeNull();
+    s.push(locked(1000, 2, 10, 2));
+    expect(s.position).toEqual({ surah: 2, ayah: 10, word: 2 });
+    s.push(locked(1500, 2, 10, 5));
+    expect(s.position).toEqual({ surah: 2, ayah: 10, word: 5 });
+    s.push(locked(1800, 2, 10, 6, 0.4)); // not qualifying
+    expect(s.position).toEqual({ surah: 2, ayah: 10, word: 5 });
+    s.push(locked(2500, 2, 60, 1)); // pending jump
+    s.push(locked(3000, 53, 1, 3)); // pending surah change
+    expect(s.position).toEqual({ surah: 2, ayah: 10, word: 5 });
+    s.push(locked(4000, 53, 1, 4));
+    expect(s.position).toEqual({ surah: 53, ayah: 1, word: 4 });
+    s.tick(13_999);
+    expect(s.position).toEqual({ surah: 53, ayah: 1, word: 4 });
+    s.tick(14_000);
+    expect(s.position).toBeNull();
   });
 });
 
@@ -114,7 +189,7 @@ describe("RecitationSmoother against spike-derived mosque traces", () => {
   it("follows Al-Fatiha -> pause -> An-Najm cleanly without false positions", () => {
     const changes = replay(TRACE_FATIHA_TO_NAJM);
     const seq = changes.map((c) => (c.verse ? `${c.verse.surah}:${c.verse.ayah}` : "hidden"));
-    expect(seq).toEqual(["1:3", "1:4", "1:5", "1:6", "1:7", "hidden", "53:1", "53:2", "53:3", "53:4", "53:5"]);
+    expect(seq).toEqual(["1:3", "1:4", "1:5", "1:6", "1:7", "hidden", "53:2", "53:3", "53:4", "53:5"]);
   });
 
   it("rejects early 40:65/40:66 false locks, hides during ruku/sujud, and tracks both rak'ahs of Al-Baqara", () => {
@@ -124,32 +199,13 @@ describe("RecitationSmoother against spike-derived mosque traces", () => {
     expect(seq.some((x) => x.startsWith("40:"))).toBe(false);
     // Hides during ruku/sujud and resumes cleanly in the 2nd rak'ah.
     expect(seq).toContain("hidden");
-    expect(seq).toEqual([
-      "1:4",
-      "1:5",
-      "1:6",
-      "1:7",
-      "hidden",
-      "2:2",
-      "2:3",
-      "2:4",
-      "hidden",
-      "2:11",
-      "hidden",
-      "1:4",
-      "1:5",
-      "1:6",
-      "1:7",
-      "hidden",
-      "2:11",
-      "2:12",
-      "2:13",
-    ]);
+    // After each pause the first event of another surah only counts, the second one shows.
+    expect(seq).toEqual(["1:4", "1:5", "1:6", "1:7", "hidden", "2:3", "2:4", "hidden", "1:5", "1:6", "1:7", "hidden", "2:12", "2:13"]);
   });
 
   it("ignores low-confidence 39:68 glitches in the phone-mic Az-Zumar recording", () => {
     const changes = replay(TRACE_AVIGNON_ZUMAR);
     const seq = changes.map((c) => (c.verse ? `${c.verse.surah}:${c.verse.ayah}` : "hidden"));
-    expect(seq).toEqual(["39:66", "39:67", "hidden", "1:3", "1:4", "1:5", "1:6", "1:7", "hidden", "39:67", "hidden", "39:68"]);
+    expect(seq).toEqual(["39:66", "39:67", "hidden", "1:4", "1:5", "1:6", "1:7", "hidden", "39:68"]);
   });
 });

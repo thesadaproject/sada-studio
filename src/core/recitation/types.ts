@@ -5,6 +5,16 @@ export interface VersePosition {
   ayah: number;
 }
 
+/** Word-level Quran position (1-based surah, ayah, word) published to Sada Écran TVs. */
+export interface RecitationPosition {
+  surah: number;
+  ayah: number;
+  word: number;
+}
+
+/** Result of publishing a recitation position to the server (`404` -> `"unsupported"`). */
+export type RecitationPublishResult = "ok" | "unsupported";
+
 export interface RecitationBest {
   surah: number;
   ayah: number;
@@ -21,7 +31,8 @@ export interface RecitationPositionEvent {
   best: RecitationBest | null;
 }
 
-export type RecitationPhase = "idle" | "loading" | "listening" | "error";
+/** `unsupported`: the inference runtime has no binary for this computer; nothing is ever started. */
+export type RecitationPhase = "idle" | "loading" | "listening" | "error" | "unsupported";
 
 /** Lifecycle state of the recitation worker as displayed in the Régie panel. */
 export interface RecitationStatus {
@@ -35,7 +46,9 @@ export interface RecitationStatus {
 /** Events pushed from main to the renderer over IPC. */
 export type RecitationEvent =
   | { kind: "status"; status: RecitationStatus }
-  | { kind: "position"; event: RecitationPositionEvent };
+  | { kind: "position"; event: RecitationPositionEvent }
+  /** Whether positions are being published to the mosque's screens. */
+  | { kind: "screens"; active: boolean };
 
 export const INITIAL_RECITATION_STATUS: RecitationStatus = {
   phase: "idle",

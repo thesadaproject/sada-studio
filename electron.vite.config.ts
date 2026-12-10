@@ -4,7 +4,17 @@ import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 
 export default defineConfig({
-  main: { plugins: [externalizeDepsPlugin()] },
+  main: {
+    plugins: [externalizeDepsPlugin()],
+    build: {
+      rollupOptions: {
+        input: {
+          index: resolve("src/main/index.ts"),
+          "recitation-worker": resolve("src/main/recitation-worker.ts"),
+        },
+      },
+    },
+  },
   preload: { plugins: [externalizeDepsPlugin()] },
   renderer: {
     resolve: { alias: { "@core": resolve("src/core"), "@shared": resolve("src/shared") } },

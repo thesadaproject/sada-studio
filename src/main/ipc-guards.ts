@@ -157,3 +157,30 @@ export const SOURCE_INVOKE_CHANNELS = [
 export const SOURCE_SEND_CHANNELS = ["sources:browser-frame-ack"] as const;
 /** Main -> UI. */
 export const SOURCE_EVENT_CHANNELS = ["sources:browser-frame", "sources:browser-status-changed"] as const;
+
+/** Largest 16 kHz mono PCM chunk accepted from the renderer (~512 ms = 8192 Float32 samples). */
+export const MAX_RECITATION_CHUNK_SAMPLES = 8_192;
+
+/** Validates a 16 kHz mono Float32 PCM audio chunk received over the recitation MessagePort. */
+export function parseRecitationAudioChunk(v: unknown): Float32Array | null {
+  let samples: Float32Array;
+  if (v instanceof Float32Array) {
+    samples = v;
+  } else if (v instanceof ArrayBuffer) {
+    if (v.byteLength === 0 || v.byteLength % 4 !== 0) return null;
+    samples = new Float32Array(v);
+  } else if (ArrayBuffer.isView(v)) {
+    if (v.byteLength === 0 || v.byteLength % 4 !== 0) return null;
+    const copy = v.buffer.slice(v.byteOffset, v.byteOffset + v.byteLength);
+    samples = new Float32Array(copy);
+  } else {
+    return null;
+  }
+  if (samples.length === 0 || samples.length > MAX_RECITATION_CHUNK_SAMPLES) return null;
+  return samples;
+}
+
+/** Channels of offline recitation tracking: narrow start/stop/status + MessagePort audio + events to the studio window. */
+export const RECITATION_INVOKE_CHANNELS = ["recitation:status", "recitation:start", "recitation:stop"] as const;
+export const RECITATION_PORT_CHANNELS = ["recitation:audio-port"] as const;
+export const RECITATION_EVENT_CHANNELS = ["recitation:event"] as const;

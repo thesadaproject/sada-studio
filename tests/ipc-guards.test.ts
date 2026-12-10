@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { isDesktopSourceId, isResourcePath, parseBrowserSourceUrl, parseOverlay, parseReceiverActivation, parseRegieCommand } from "../src/main/ipc-guards";
+import {
+  isDesktopSourceId,
+  isResourcePath,
+  MAX_RECITATION_CHUNK_SAMPLES,
+  parseBrowserSourceUrl,
+  parseOverlay,
+  parseReceiverActivation,
+  parseRecitationAudioChunk,
+  parseRegieCommand,
+} from "../src/main/ipc-guards";
 
 describe("isResourcePath", () => {
   it.each(["/api/v1/live/studio/whip/sess-1", "/api/v1/studio/setup/whep/abc-123"])("accepts %s", (p) => {
@@ -116,5 +125,28 @@ describe("parseReceiverActivation", () => {
     { baseUrl: "https://console.sadakhutbah.org", displayId: 1.5 },
   ])("refuses %j", (v) => {
     expect(() => parseReceiverActivation(v)).toThrow();
+  });
+});
+
+describe("parseRecitationAudioChunk", () => {
+  it("accepts bounded Float32Array, ArrayBuffer and aligned typed views", () => {
+    const f = new Float32Array([0.25, -0.5, 0.75]);
+    expect(parseRecitationAudioChunk(f)).toBe(f);
+    const fromBuf = parseRecitationAudioChunk(f.buffer);
+    expect(fromBuf).toBeInstanceOf(Float32Array);
+    expect([...fromBuf!]).toEqual([0.25, -0.5, 0.75]);
+    const fromU8 = parseRecitationAudioChunk(new Uint8Array(f.buffer));
+    expect(fromU8).toBeInstanceOf(Float32Array);
+    expect([...fromU8!]).toEqual([0.25, -0.5, 0.75]);
+  });
+
+  it("refuses empty, misaligned, oversized, or non-buffer payloads", () => {
+    expect(parseRecitationAudioChunk(new Float32Array(0))).toBeNull();
+    expect(parseRecitationAudioChunk(new Float32Array(MAX_RECITATION_CHUNK_SAMPLES + 1))).toBeNull();
+    expect(parseRecitationAudioChunk(new ArrayBuffer(3))).toBeNull();
+    expect(parseRecitationAudioChunk(new Uint8Array(5))).toBeNull();
+    expect(parseRecitationAudioChunk(null)).toBeNull();
+    expect(parseRecitationAudioChunk("pcm")).toBeNull();
+    expect(parseRecitationAudioChunk([0.1, 0.2])).toBeNull();
   });
 });

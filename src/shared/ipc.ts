@@ -23,6 +23,7 @@ import type { ScreenAudioSupport } from "../core/sources/screen-audio";
 import type { BrowserSourceFrame, BrowserSourceStatus, DesktopSourceInfo, ScreenAccess } from "../core/sources/types";
 import type { DiscoverySnapshot } from "../core/receiver/discovery";
 import type { ReceiverConfig } from "../core/receiver/mode";
+import type { RecitationEvent, RecitationStatus } from "../core/recitation/types";
 
 /** A filled template page to render (see `src/main/screen-render.ts`). */
 export interface ScreenRenderRequest {
@@ -169,9 +170,20 @@ export interface ReceiverBridge {
   onDiscovery(cb: (s: DiscoverySnapshot) => void): () => void;
 }
 
+/** Offline Quran recitation tracking (AudioWorklet -> MessagePort -> main -> utilityProcess). */
+export interface RecitationBridge {
+  status(): Promise<RecitationStatus>;
+  start(): Promise<IpcResult<null>>;
+  stop(): Promise<IpcResult<null>>;
+  /** Pushes a ~100 ms 16 kHz mono Float32 PCM chunk over the dedicated MessagePort. */
+  pushAudio(pcm: Float32Array): void;
+  onEvent(cb: (e: RecitationEvent) => void): () => void;
+}
+
 export interface StudioBridge {
   locale: LocaleBridge;
   receiver: ReceiverBridge;
+  recitation: RecitationBridge;
   control: ControlBridge;
   capture: CaptureBridge;
   sources: SourcesBridge;

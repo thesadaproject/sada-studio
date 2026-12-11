@@ -514,6 +514,7 @@ export class CompositedSource implements MediaSourceStrategy {
   private mixed: { key: string; stream: MediaStream } | null = null;
   private readonly audioMix: OutputAudioMix | null;
   private readonly changeListeners = new Set<(s: MediaStream) => void>();
+  private readonly rawListeners = new Set<(s: MediaStream) => void>();
   private readonly canvasAvailable: boolean;
   private demand: CompositorDemand = { browserVisible: false, screenActive: false };
 
@@ -561,7 +562,10 @@ export class CompositedSource implements MediaSourceStrategy {
 
   async acquire(options: SourceOptions): Promise<MediaStream> {
     const raw = await this.inner.acquire(options);
+    const fresh = raw !== this.raw;
     this.raw = raw;
+    // Whoever opened it (the preview, the live itself, a source swapped while live): the microphone the mute acts on.
+    if (fresh) for (const cb of this.rawListeners) cb(raw);
     this.acquiring = true;
     try {
       this.audioMix?.setMic(raw);
@@ -586,6 +590,16 @@ export class CompositedSource implements MediaSourceStrategy {
 
   onEnded(cb: () => void): () => void {
     return this.inner.onEnded(cb);
+  }
+
+  /**
+   * A new capture was opened (camera, IP camera or screen with its microphone): listeners get the source's own stream,
+   * the one whose microphone the mute must act on, whoever asked for it. Called at once with the current capture.
+   */
+  onRawChange(cb: (s: MediaStream) => void): () => void {
+    this.rawListeners.add(cb);
+    if (this.raw) cb(this.raw);
+    return () => this.rawListeners.delete(cb);
   }
 
   /** The stream to send changed (raw <-> canvas, or the tracks behind it): listeners swap their senders' tracks. */

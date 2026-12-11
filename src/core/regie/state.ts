@@ -28,6 +28,7 @@ export const DEFAULT_OVERLAYS: LiveOverlays = {
   qr: { visible: false, url: "", label: "", corner: "tr" },
   banner: { visible: false, title: "", subtitle: "" },
   logo: { visible: false },
+  verse: { visible: false },
 };
 
 /** Consecutive failed polls before the data shown is flagged as out of date. */
@@ -42,6 +43,8 @@ export interface ServerView {
   override: boolean;
   transition: TransitionMode;
   overlays: LiveOverlays;
+  /** The server's own overlays carry a `verse` entry (older servers do not know the overlay). */
+  verseSupported: boolean;
   /** The server's copy of the mute (the local microphone is `mic.muted`). */
   micMuted: boolean;
   compositing: Compositing;
@@ -51,6 +54,7 @@ export interface OverlaysPatch {
   qr?: Partial<LiveOverlays["qr"]>;
   banner?: Partial<LiveOverlays["banner"]>;
   logo?: Partial<LiveOverlays["logo"]>;
+  verse?: Partial<NonNullable<LiveOverlays["verse"]>>;
 }
 
 export interface ViewPatch {
@@ -60,7 +64,7 @@ export interface ViewPatch {
   overlays?: OverlaysPatch;
 }
 
-export type PendingKey = "scene" | "transition" | "overlay.qr" | "overlay.banner" | "overlay.logo";
+export type PendingKey = "scene" | "transition" | "overlay.qr" | "overlay.banner" | "overlay.logo" | "overlay.verse";
 export const overlayKey = (kind: OverlayKind): PendingKey => `overlay.${kind}` as PendingKey;
 
 export interface OptimisticEntry {
@@ -106,6 +110,7 @@ const INITIAL_SERVER: ServerView = {
   override: false,
   transition: "fade",
   overlays: DEFAULT_OVERLAYS,
+  verseSupported: false,
   micMuted: false,
   compositing: "server",
 };
@@ -136,11 +141,13 @@ export function initialRegieState(fallbackScenes: RegieScene[] = [], mic: MuteSy
 const isTransition = (v: unknown): v is TransitionMode => v === "fade" || v === "cut";
 
 function mergeOverlays(base: LiveOverlays, patch: OverlaysPatch | undefined): LiveOverlays {
-  if (!patch) return base;
+  const baseVerse = base.verse ?? { visible: false };
+  if (!patch) return base.verse ? base : { ...base, verse: baseVerse };
   return {
     qr: patch.qr ? { ...base.qr, ...patch.qr } : base.qr,
     banner: patch.banner ? { ...base.banner, ...patch.banner } : base.banner,
     logo: patch.logo ? { ...base.logo, ...patch.logo } : base.logo,
+    verse: patch.verse ? { ...baseVerse, ...patch.verse } : baseVerse,
   };
 }
 
@@ -149,10 +156,10 @@ export function patchHolds(server: ServerView, patch: ViewPatch): boolean {
   if (patch.scene !== undefined && server.scene !== patch.scene) return false;
   if (patch.override !== undefined && server.override !== patch.override) return false;
   if (patch.transition !== undefined && server.transition !== patch.transition) return false;
-  for (const kind of ["qr", "banner", "logo"] as const) {
+  for (const kind of ["qr", "banner", "logo", "verse"] as const) {
     const p = patch.overlays?.[kind] as Record<string, unknown> | undefined;
     if (!p) continue;
-    const s = server.overlays[kind] as Record<string, unknown>;
+    const s = (server.overlays[kind] ?? { visible: false }) as Record<string, unknown>;
     for (const k of Object.keys(p)) if (s[k] !== p[k]) return false;
   }
   return true;
@@ -180,7 +187,10 @@ function applyServer(state: RegieState, s: LiveStatus, fresh: boolean, own?: rea
   if (typeof s.scene === "string" && may("scene")) sv.scene = s.scene;
   if (typeof s.override === "boolean" && may("override")) sv.override = s.override;
   if (isTransition(s.transition) && may("transition")) sv.transition = s.transition;
-  if (s.overlays && may("overlays")) sv.overlays = mergeOverlays(DEFAULT_OVERLAYS, s.overlays);
+  if (s.overlays && may("overlays")) {
+    sv.overlays = mergeOverlays(DEFAULT_OVERLAYS, s.overlays);
+    sv.verseSupported = s.overlays.verse !== undefined;
+  }
   if (typeof s.mic_muted === "boolean" && may("micMuted")) sv.micMuted = s.mic_muted;
   if ((s.compositing === "studio" || s.compositing === "server") && may("compositing")) sv.compositing = s.compositing;
   return true;

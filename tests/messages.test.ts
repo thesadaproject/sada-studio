@@ -18,6 +18,7 @@ describe("core messages", () => {
       "when.today", "when.tomorrow", "when.day", "quit.title", "health.camera.many", "health.micro.many",
       "health.hours.range", "health.hours.hour", "health.hours.covered", "health.hours.noSlots",
       "health.hours.uncoveredOne", "health.hours.uncoveredMany", "health.sleep.after", "setup.idleClosed",
+      "verse.banner", "recitation.unavailable",
     ] as const;
     for (const k of keys) expect(placeholders(text("fr", k)), k).toEqual(placeholders(text("en", k)));
   });

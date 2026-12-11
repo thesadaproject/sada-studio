@@ -4,7 +4,19 @@ import type { BrowserSourceFrame, BrowserSourceStatus } from "../core/sources/ty
 import type { ControlRequest, ControlResult } from "../core/control/actions";
 import type { LocaleView } from "../core/locale";
 import type { DiscoverySnapshot } from "../core/receiver/discovery";
+import type { RecitationEvent } from "../core/recitation/types";
 import type { CaptureMedia, KioskSnapshot, StudioBridge } from "../shared/ipc";
+
+const MAX_RECITATION_SAMPLES = 8_192;
+let recitationPort: MessagePort | null = null;
+
+function ensureRecitationPort(): MessagePort {
+  if (recitationPort) return recitationPort;
+  const { port1, port2 } = new MessageChannel();
+  ipcRenderer.postMessage("recitation:audio-port", null, [port2]);
+  recitationPort = port1;
+  return port1;
+}
 
 const bridge: StudioBridge = {
   locale: {
@@ -27,6 +39,28 @@ const bridge: StudioBridge = {
       const listener = (_e: unknown, s: DiscoverySnapshot) => cb(s);
       ipcRenderer.on("receiver:discovery", listener);
       return () => void ipcRenderer.removeListener("receiver:discovery", listener);
+    },
+  },
+  recitation: {
+    status: () => ipcRenderer.invoke("recitation:status"),
+    start: () => {
+      ensureRecitationPort();
+      return ipcRenderer.invoke("recitation:start");
+    },
+    stop: () => ipcRenderer.invoke("recitation:stop"),
+    prefetch: () => ipcRenderer.invoke("recitation:prefetch"),
+    surah: (surah) => ipcRenderer.invoke("recitation:surah", surah),
+    publishPosition: (position) => ipcRenderer.send("recitation:position", position),
+    reportTapError: (detail) => ipcRenderer.send("recitation:tap-error", String(detail).slice(0, 300)),
+    pushAudio: (pcm) => {
+      if (!recitationPort || !(pcm instanceof Float32Array) || pcm.length === 0 || pcm.length > MAX_RECITATION_SAMPLES) return;
+      // Copied, never transferred: a transferred ArrayBuffer reaches the main process (`MessagePortMain`) as null.
+      recitationPort.postMessage(new Float32Array(pcm));
+    },
+    onEvent: (cb) => {
+      const listener = (_e: unknown, e: RecitationEvent) => cb(e);
+      ipcRenderer.on("recitation:event", listener);
+      return () => void ipcRenderer.removeListener("recitation:event", listener);
     },
   },
   control: {

@@ -1,5 +1,16 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { isDesktopSourceId, isResourcePath, parseBrowserSourceUrl, parseOverlay, parseReceiverActivation, parseRegieCommand } from "../src/main/ipc-guards";
+import {
+  isDesktopSourceId,
+  isResourcePath,
+  MAX_RECITATION_CHUNK_SAMPLES,
+  parseBrowserSourceUrl,
+  parseOverlay,
+  parseReceiverActivation,
+  parseRecitationAudioChunk,
+  parseRecitationPosition,
+  parseRegieCommand,
+} from "../src/main/ipc-guards";
 
 describe("isResourcePath", () => {
   it.each(["/api/v1/live/studio/whip/sess-1", "/api/v1/studio/setup/whep/abc-123"])("accepts %s", (p) => {
@@ -41,6 +52,7 @@ describe("parseRegieCommand", () => {
 describe("parseOverlay", () => {
   it("keeps exactly the known fields", () => {
     expect(parseOverlay("logo", { visible: true, extra: 1 })).toEqual({ kind: "logo", payload: { visible: true } });
+    expect(parseOverlay("verse", { visible: true, extra: 1 })).toEqual({ kind: "verse", payload: { visible: true } });
     expect(parseOverlay("banner", { visible: true, title: "t", subtitle: "s", x: 1 })?.payload).toEqual({ visible: true, title: "t", subtitle: "s" });
     expect(parseOverlay("qr", { visible: false, url: "https://a.b", label: "l", corner: "br" })?.payload).toEqual({
       visible: false, url: "https://a.b", label: "l", corner: "br",
@@ -50,6 +62,7 @@ describe("parseOverlay", () => {
     expect(parseOverlay("../x", { visible: true })).toBeNull();
     expect(parseOverlay("logo", null)).toBeNull();
     expect(parseOverlay("logo", { visible: "yes" })).toBeNull();
+    expect(parseOverlay("verse", { visible: "yes" })).toBeNull();
     expect(parseOverlay("banner", { visible: true, title: "x".repeat(121), subtitle: "" })).toBeNull();
     expect(parseOverlay("qr", { visible: true, url: "u", label: "l", corner: "center" })).toBeNull();
   });
@@ -115,4 +128,48 @@ describe("parseReceiverActivation", () => {
   ])("refuses %j", (v) => {
     expect(() => parseReceiverActivation(v)).toThrow();
   });
+});
+
+describe("parseRecitationAudioChunk", () => {
+  it("accepts bounded Float32Array, ArrayBuffer and aligned typed views", () => {
+    const f = new Float32Array([0.25, -0.5, 0.75]);
+    expect(parseRecitationAudioChunk(f)).toBe(f);
+    const fromBuf = parseRecitationAudioChunk(f.buffer);
+    expect(fromBuf).toBeInstanceOf(Float32Array);
+    expect([...fromBuf!]).toEqual([0.25, -0.5, 0.75]);
+    const fromU8 = parseRecitationAudioChunk(new Uint8Array(f.buffer));
+    expect(fromU8).toBeInstanceOf(Float32Array);
+    expect([...fromU8!]).toEqual([0.25, -0.5, 0.75]);
+  });
+
+  it("accepts the shape the preload posts: a structured-cloned Float32Array, not a transferred buffer", () => {
+    const cloned: unknown = structuredClone(new Float32Array([0.25, -0.5]));
+    expect([...parseRecitationAudioChunk(cloned)!]).toEqual([0.25, -0.5]);
+    // `MessagePortMain` receives a transferred ArrayBuffer as null: the preload must never use a transfer list.
+    const preload = readFileSync(new URL("../src/preload/index.ts", import.meta.url), "utf8");
+    expect(preload).toContain("recitationPort.postMessage(new Float32Array(pcm));");
+    expect(preload).not.toMatch(/recitationPort\.postMessage\([^)]*\[/);
+  });
+
+  it("refuses empty, misaligned, oversized, or non-buffer payloads", () => {
+    expect(parseRecitationAudioChunk(new Float32Array(0))).toBeNull();
+    expect(parseRecitationAudioChunk(new Float32Array(MAX_RECITATION_CHUNK_SAMPLES + 1))).toBeNull();
+    expect(parseRecitationAudioChunk(new ArrayBuffer(3))).toBeNull();
+    expect(parseRecitationAudioChunk(new Uint8Array(5))).toBeNull();
+    expect(parseRecitationAudioChunk(null)).toBeNull();
+    expect(parseRecitationAudioChunk("pcm")).toBeNull();
+    expect(parseRecitationAudioChunk([0.1, 0.2])).toBeNull();
+  });
+});
+
+describe("parseRecitationPosition", () => {
+  it("keeps only the three numbers of a word position, and null for a hidden verse", () => {
+    expect(parseRecitationPosition(null)).toBeNull();
+    expect(parseRecitationPosition({ surah: 114, ayah: 6, word: 1, extra: "x" })).toEqual({ surah: 114, ayah: 6, word: 1 });
+  });
+
+  it.each([undefined, "67:1", {}, { surah: 0, ayah: 1, word: 1 }, { surah: 115, ayah: 1, word: 1 }, { surah: 1, ayah: 1.5, word: 1 }, { surah: 1, ayah: 1, word: "2" }])(
+    "refuses %j",
+    (v) => expect(parseRecitationPosition(v)).toBeUndefined(),
+  );
 });

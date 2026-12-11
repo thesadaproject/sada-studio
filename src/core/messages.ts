@@ -188,6 +188,11 @@ const fr = {
   "capture.calibrating": "Calibration en cours : réessayez dans un instant.",
   "capture.timeout": "Aucune image reçue de la caméra IP. Vérifiez l'adresse RTSP et le réseau.",
   "capture.unsupported": "Ce lecteur ne sait pas lire le flux de la caméra IP.",
+  // Recitation / verse overlay
+  "verse.banner": "Sourate {surah} · verset {ayah}",
+  "verse.tag": "Sourate {surah} · {ref}",
+  "recitation.unavailable": "Suivi de récitation indisponible ({detail}).",
+  "recitation.workerCrashed": "Le moteur de récitation s'est arrêté de manière inattendue.",
 } as const;
 
 export type MessageKey = keyof typeof fr;
@@ -365,6 +370,11 @@ const en: Record<MessageKey, string> = {
   "capture.calibrating": "Calibration in progress: try again in a moment.",
   "capture.timeout": "No picture received from the IP camera. Check the RTSP address and the network.",
   "capture.unsupported": "This player cannot play the IP camera stream.",
+  // Recitation / verse overlay
+  "verse.banner": "Surah {surah} · verse {ayah}",
+  "verse.tag": "Surah {surah} · {ref}",
+  "recitation.unavailable": "Recitation tracking unavailable ({detail}).",
+  "recitation.workerCrashed": "The recitation engine stopped unexpectedly.",
 };
 
 const catalogs: Record<Locale, Record<MessageKey, string>> = { fr, en };

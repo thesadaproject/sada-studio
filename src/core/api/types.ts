@@ -1,4 +1,8 @@
+import type { SurahTextFetch } from "../recitation/quran-text";
+import type { RecitationPosition, RecitationPublishResult, RecitationTranslation } from "../recitation/types";
 import type { WhipSignaling } from "../transport/whip";
+
+export type { RecitationPosition, RecitationPublishResult, RecitationTranslation, SurahTextFetch };
 
 export type StreamKind = "khutba" | "dars" | "conference";
 
@@ -96,6 +100,13 @@ export interface HeartbeatReply {
    * while it stays true. Nothing of it is broadcast (the server's preview path is read by the control room only).
    */
   preview?: boolean;
+  /**
+   * Mosque setting from `config.recitation_screens` ("show the Quran text on Sada Écran TVs"); missing = `false`.
+   * When `true`, Studio tracks recitation while publishing and posts live positions to `POST /api/v1/studio/live/recitation`.
+   */
+  recitationScreens?: boolean;
+  /** Mosque setting from `config.recitation_translation` (language of the on-air subtitle); missing = `"ar_fr"`. */
+  recitationTranslation?: RecitationTranslation;
 }
 
 export interface StreamMeta {
@@ -105,12 +116,14 @@ export interface StreamMeta {
 
 export type TransitionMode = "fade" | "cut";
 export type OverlayCorner = "tl" | "tr" | "bl" | "br";
-export type OverlayKind = "qr" | "banner" | "logo";
+export type OverlayKind = "qr" | "banner" | "logo" | "verse";
 
 export interface LiveOverlays {
   qr: { visible: boolean; url: string; label: string; corner: OverlayCorner };
   banner: { visible: boolean; title: string; subtitle: string };
   logo: { visible: boolean };
+  /** Absent on older servers: treated as `{ visible: false }`. */
+  verse?: { visible: boolean };
 }
 
 /**

@@ -259,3 +259,60 @@ describe("regie store and the microphone", () => {
     expect(selectProgramView(store.getState()).micMuted).toBe(true);
   });
 });
+
+describe("regie store: verse overlay", () => {
+  it("defaults a missing verse overlay from older servers to { visible: false }", async () => {
+    const legacyOverlays = {
+      qr: DEFAULT_OVERLAYS.qr,
+      banner: DEFAULT_OVERLAYS.banner,
+      logo: { visible: true },
+    };
+    const store = await loadedStore(
+      fakeApi({
+        get: async () => ({ status: { reachable: true, scene: "khutba", rev: 1 }, scenes: SCENES, overlays: legacyOverlays }),
+      }),
+    );
+    expect(selectView(store.getState()).overlays.verse).toEqual({ visible: false });
+    expect(selectView(store.getState()).overlays.logo).toEqual({ visible: true });
+    expect(store.getState().regie.server.verseSupported).toBe(false);
+  });
+
+  it("knows the server supports the overlay from its own state only, not from an optimistic click", async () => {
+    const legacyOverlays = { qr: DEFAULT_OVERLAYS.qr, banner: DEFAULT_OVERLAYS.banner, logo: DEFAULT_OVERLAYS.logo };
+    const req = deferred<{ ok: boolean; overlays: typeof DEFAULT_OVERLAYS }>();
+    const old = await loadedStore(
+      fakeApi({
+        get: async () => ({ status: { reachable: true, scene: "khutba", rev: 1 }, scenes: SCENES, overlays: legacyOverlays }),
+        setOverlay: () => req.promise,
+      }),
+    );
+    void old.dispatch(toggleOverlay("verse"));
+    expect(selectView(old.getState()).overlays.verse).toEqual({ visible: true });
+    expect(old.getState().regie.server.verseSupported).toBe(false);
+
+    const recent = await loadedStore(fakeApi({}));
+    expect(recent.getState().regie.server.verseSupported).toBe(true);
+  });
+
+  it("toggles verse optimistically and settles on server rev", async () => {
+    const req = deferred<{ ok: boolean; rev: number; overlays: typeof DEFAULT_OVERLAYS }>();
+    const calls: Array<{ kind: string; payload: Record<string, unknown> }> = [];
+    const store = await loadedStore(
+      fakeApi({
+        setOverlay: (kind, payload) => {
+          calls.push({ kind, payload });
+          return req.promise;
+        },
+      }),
+    );
+    const p = store.dispatch(toggleOverlay("verse"));
+    expect(selectView(store.getState()).overlays.verse).toEqual({ visible: true });
+    expect(selectPending(store.getState(), "overlay.verse")).toBe(true);
+    expect(calls).toEqual([{ kind: "verse", payload: { visible: true } }]);
+
+    req.resolve({ ok: true, rev: 2, overlays: { ...DEFAULT_OVERLAYS, verse: { visible: true } } });
+    await p;
+    expect(selectPending(store.getState(), "overlay.verse")).toBe(false);
+    expect(selectView(store.getState()).overlays.verse).toEqual({ visible: true });
+  });
+});

@@ -20,6 +20,13 @@ export interface MockSada {
   heartbeatInterval: number;
   /** The web control room asks for the device's picture (outside a live). */
   preview: boolean;
+  /** Mosque setting: show Quran text on Sada Écran TVs (`config.recitation_screens`). */
+  recitationScreens: boolean;
+  /** HTTP status returned by `POST /api/v1/studio/live/recitation`. */
+  recitationStatus: number;
+  /** Régie overlays served to the studio. */
+  overlays: Record<string, Record<string, unknown>>;
+  rev: number;
   since: string;
   heartbeats(): Array<Record<string, any>>;
   approve(userCode?: string): void;

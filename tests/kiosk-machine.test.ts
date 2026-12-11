@@ -61,9 +61,28 @@ describe("server control", () => {
   });
 
   it("a failed heartbeat marks offline but keeps the current order", () => {
-    const on = run([beat(reply({ command: "live", current: scheduled() })), { type: "HEARTBEAT_FAILED" }], paired());
-    expect(on).toMatchObject({ online: false, wantLive: true, phase: "onair" });
-    expect(kioskTransition(on, beat(reply({ command: "live", current: scheduled() }))).online).toBe(true);
+    const on = run([beat(reply({ command: "live", current: scheduled(), recitationScreens: true })), { type: "HEARTBEAT_FAILED" }], paired());
+    expect(on).toMatchObject({ online: false, wantLive: true, phase: "onair", recitationScreens: true });
+    expect(kioskTransition(on, beat(reply({ command: "live", current: scheduled(), recitationScreens: false }))).recitationScreens).toBe(false);
+    expect(kioskTransition(on, { type: "UNPAIR" }).recitationScreens).toBe(false);
+  });
+
+  it("tracks the subtitle language from heartbeat replies (missing = Arabic and French)", () => {
+    const s0 = paired();
+    expect(s0.recitationTranslation).toBe("ar_fr");
+    const s1 = kioskTransition(s0, beat(reply({ recitationTranslation: "ar" })));
+    expect(s1.recitationTranslation).toBe("ar");
+    expect(kioskTransition(s1, { type: "HEARTBEAT_FAILED" }).recitationTranslation).toBe("ar");
+    expect(kioskTransition(s1, beat(reply({}))).recitationTranslation).toBe("ar_fr");
+  });
+
+  it("tracks the screens setting from heartbeat replies (missing = false)", () => {
+    const s0 = paired();
+    expect(s0.recitationScreens).toBe(false);
+    const s1 = kioskTransition(s0, beat(reply({ recitationScreens: true })));
+    expect(s1.recitationScreens).toBe(true);
+    const s2 = kioskTransition(s1, beat(reply({})));
+    expect(s2.recitationScreens).toBe(false);
   });
 });
 

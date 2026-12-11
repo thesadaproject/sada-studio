@@ -19,7 +19,8 @@ import { useRegieDispatch, useRegieSelector } from "../store";
 import { Btn, Card } from "../ui";
 import { EyeBtn, inputCls, smallBtn } from "./regie-controls";
 import { LocalSources, type LocalSourcesProps } from "./LocalSources";
-import { str as t } from "../strings";
+import type { RecitationState } from "../recitation";
+import { fill, str as t } from "../strings";
 
 const POLL_MS = 3000;
 const POLL_MAX_MS = 30_000;
@@ -44,6 +45,8 @@ export interface RegiePanelProps {
   audio?: RegieAudioProps;
   /** Local sources (web source, screen share), driven by the studio screen. */
   localSources?: LocalSourcesProps;
+  /** Live Quran recitation tracking status and locked verse. */
+  recitation?: RecitationState;
 }
 
 /** Level meter + mute button of the Régie panel. */
@@ -87,7 +90,7 @@ export function AudioStrip({ level, muted, onToggleMute, error }: RegieAudioProp
   );
 }
 
-export function RegiePanel({ audio, localSources }: RegiePanelProps) {
+export function RegiePanel({ audio, localSources, recitation }: RegiePanelProps) {
   const dispatch = useRegieDispatch();
   const view = useRegieSelector(selectView);
   const scenesList = useRegieSelector(selectScenes);
@@ -99,6 +102,7 @@ export function RegiePanel({ audio, localSources }: RegiePanelProps) {
   const qrBusy = useRegieSelector((s) => selectPending(s, overlayKey("qr")));
   const bannerBusy = useRegieSelector((s) => selectPending(s, overlayKey("banner")));
   const logoBusy = useRegieSelector((s) => selectPending(s, overlayKey("logo")));
+  const verseBusy = useRegieSelector((s) => selectPending(s, overlayKey("verse")));
   const [staged, setStaged] = useState<string>("khutba");
 
   useEffect(() => {
@@ -162,6 +166,27 @@ export function RegiePanel({ audio, localSources }: RegiePanelProps) {
   const qrDraft = (patch: Partial<typeof drafts.qr>) => dispatch(regieActions.draftChanged({ qr: patch }));
   const bannerDraft = (patch: Partial<typeof drafts.banner>) => dispatch(regieActions.draftChanged({ banner: patch }));
   const overlayCmd = (kind: OverlayKind, mode: "toggle" | "apply") => void dispatch(mode === "toggle" ? toggleOverlay(kind) : applyOverlay(kind));
+
+  const verseVisible = Boolean(overlays.verse?.visible);
+  const verseStatusText = !recitation
+    ? null
+    : recitation.status.phase === "unsupported"
+    ? t.regie.verseUnsupported
+    : recitation.status.phase === "error" && recitation.status.error
+      ? recitation.status.error
+      : recitation.status.phase === "loading"
+        ? recitation.status.progress !== null
+          ? fill(t.regie.verseLoading, { p: recitation.status.progress })
+          : t.regie.verseLoadingPending
+        : recitation.status.phase === "listening"
+          ? recitation.verse
+            ? [fill(t.regie.verseLocked, { surah: recitation.verse.surah, ayah: recitation.verse.ayah }), recitation.onScreens ? t.regie.verseOnScreens : null]
+                .filter(Boolean)
+                .join(" · ")
+            : t.regie.verseListening
+          : verseVisible
+            ? t.regie.verseWaiting
+            : null;
 
   return (
     <Card title={t.regie.title}>
@@ -325,6 +350,24 @@ export function RegiePanel({ audio, localSources }: RegiePanelProps) {
               onClick={() => overlayCmd("logo", "toggle")}
             />
             <span className="text-[0.9rem] font-semibold text-ink">{t.regie.logo}</span>
+          </div>
+
+          {/* Verset (suivi de récitation) */}
+          <div className="flex flex-wrap items-center gap-1.5 border-t border-line pt-2.5" aria-busy={verseBusy || undefined}>
+            <EyeBtn
+              visible={verseVisible}
+              label={`${verseVisible ? t.regie.hide : t.regie.show} — ${t.regie.verse}`}
+              onClick={() => overlayCmd("verse", "toggle")}
+            />
+            <span className="text-[0.9rem] font-semibold text-ink">{t.regie.verse}</span>
+            {verseStatusText && (
+              <span
+                role="status"
+                className={`ml-auto text-[0.82rem] ${recitation?.status.phase === "error" ? "text-live" : "text-muted"}`}
+              >
+                {verseStatusText}
+              </span>
+            )}
           </div>
         </div>
       </div>

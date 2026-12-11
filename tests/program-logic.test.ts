@@ -5,10 +5,14 @@ import {
   layerOrder,
   localCompositing,
   needsTransition,
+  newVerseFadeState,
   programNeedsCanvas,
   programSceneKind,
+  stepVerseFade,
   transitionFrame,
   TRANSITION_TOTAL,
+  VERSE_FADE_IN_MS,
+  VERSE_FADE_OUT_MS,
 } from "../src/core/program/logic";
 import type { ProgramView } from "../src/core/program/types";
 import { chooseOutput } from "../src/core/sources/compositor-logic";
@@ -50,6 +54,9 @@ describe("who composes", () => {
     expect(hasVisibleOverlay({ ...off, qr: { visible: true, url: "", label: "x", corner: "tr" } })).toBe(false);
     expect(hasVisibleOverlay({ ...off, banner: { visible: true, title: " ", subtitle: "x" } })).toBe(false);
     expect(hasVisibleOverlay({ ...off, banner: { visible: true, title: "Annonce", subtitle: "" } })).toBe(true);
+    expect(hasVisibleOverlay({ ...off, verse: { visible: true } })).toBe(true);
+    expect(programNeedsCanvas(view({ overlays: { ...off, verse: { visible: true } }, compositing: "studio" }), false)).toBe(true);
+    expect(programNeedsCanvas(view({ overlays: { ...off, verse: { visible: true } }, compositing: "server" }), false)).toBe(false);
   });
 
   it("reads the scene kind from scene_kind, else from the older kind", () => {
@@ -126,5 +133,29 @@ describe("transitions (sada/transitions.py timing)", () => {
     expect(transitionFrame("full", "camera", 0.2, "fade", 1, into)).toBe(into);
     expect(into.in.visible).toBe(false);
     expect(into.out.visible).toBe(true);
+  });
+});
+
+describe("verse banner fade", () => {
+  it("fades in smoothly, updates ayah with zero flicker, and retains text while fading out", () => {
+    const f = newVerseFadeState();
+    expect(stepVerseFade(f, null, 0)).toBe(0);
+    expect(f.displayed).toBeNull();
+
+    // Appears on 1:3
+    expect(stepVerseFade(f, { surah: 1, ayah: 3 }, 100)).toBeCloseTo(0);
+    expect(f.displayed).toEqual({ surah: 1, ayah: 3 });
+    expect(stepVerseFade(f, { surah: 1, ayah: 3 }, 100 + VERSE_FADE_IN_MS / 2)).toBeCloseTo(0.5);
+    expect(stepVerseFade(f, { surah: 1, ayah: 3 }, 100 + VERSE_FADE_IN_MS)).toBeCloseTo(1);
+
+    // Advances to 1:4 without dropping alpha (no flicker)
+    expect(stepVerseFade(f, { surah: 1, ayah: 4 }, 1000)).toBe(1);
+    expect(f.displayed).toEqual({ surah: 1, ayah: 4 });
+
+    // Hides -> retains 1:4 until alpha reaches 0
+    expect(stepVerseFade(f, null, 1000 + VERSE_FADE_OUT_MS / 2)).toBeCloseTo(0.5);
+    expect(f.displayed).toEqual({ surah: 1, ayah: 4 });
+    expect(stepVerseFade(f, null, 1000 + VERSE_FADE_OUT_MS)).toBe(0);
+    expect(f.displayed).toBeNull();
   });
 });

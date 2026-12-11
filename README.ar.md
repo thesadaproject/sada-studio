@@ -74,6 +74,15 @@ npm run lint && npm run typecheck && npm test
 
 بناء المثبّتات ونشر التحديثات: [`docs/releasing.md`](docs/releasing.md).
 
+## شكر وتراخيص الطرف الثالث
+
+- **تلاوة — Tilawa** ([`@tilawa/core`](https://github.com/yazinsai/tilawa) من تطوير yazinsai، برخصة MIT): محرّك تتبّع التلاوة القرآنية محليًّا دون اتصال بالإنترنت.
+- **أوزان النموذج الصوتي لتلاوة**: مرخّصة تحت [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)، ومدرّبة على مجموعات بيانات تلاوة قرآنية عامة تشمل **tlog** (`tarteel-ai/tlog` من ترتيل، برخصة CC BY 4.0) وغيرها كما هو مفصّل في ملف `NOTICE.md` التابع لحزمة `@tilawa/core`.
+- **تنزيل — Tanzil** ([tanzil.net](https://tanzil.net)): النصّ القرآني بالرسم العثماني المعروض أسفل البثّ، ومنه اشتُقّ المرجع الصوتي.
+- **خطّ أميري قرآن — Amiri Quran** ([aliftype/amiri](https://github.com/aliftype/amiri)، برخصة SIL Open Font License 1.1): خطّ النصّ القرآني على الشاشة، وهو مدمج في التطبيق.
+- **الترجمة الفرنسية لمعاني القرآن** للأستاذ محمد حميد الله، تُجلب من خادم «صدى» الخاصّ بالمسجد (غير مضمّنة في التطبيق).
+- **ONNX Runtime** ([`microsoft/onnxruntime`](https://github.com/microsoft/onnxruntime)، برخصة MIT): تشغيل الاستدلال محليًّا على الجهاز.
+
 ## الترخيص
 
 [GNU AGPL-3.0](LICENSE)، مثل «صدى». يمكنك استخدام «ستوديو» وتعديله وإعادة توزيعه؛ وإن وزّعت نسخة

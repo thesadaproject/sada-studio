@@ -1,10 +1,23 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { CONTROL_EVENT_CHANNELS, CONTROL_INVOKE_CHANNELS, CONTROL_SEND_CHANNELS, RECEIVER_EVENT_CHANNELS, RECEIVER_INVOKE_CHANNELS, SOURCE_EVENT_CHANNELS, SOURCE_INVOKE_CHANNELS, SOURCE_SEND_CHANNELS } from "../src/main/ipc-guards";
+import {
+  CONTROL_EVENT_CHANNELS,
+  CONTROL_INVOKE_CHANNELS,
+  CONTROL_SEND_CHANNELS,
+  RECEIVER_EVENT_CHANNELS,
+  RECEIVER_INVOKE_CHANNELS,
+  RECITATION_EVENT_CHANNELS,
+  RECITATION_INVOKE_CHANNELS,
+  RECITATION_PORT_CHANNELS,
+  RECITATION_SEND_CHANNELS,
+  SOURCE_EVENT_CHANNELS,
+  SOURCE_INVOKE_CHANNELS,
+  SOURCE_SEND_CHANNELS,
+} from "../src/main/ipc-guards";
 
 const read = (p: string) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
 const preload = read("src/preload/index.ts");
-const mainFiles = ["src/main/ipc.ts", "src/main/sources.ts", "src/main/projector.ts", "src/main/control.ts", "src/main/locale.ts", "src/main/receiver.ts", "src/main/screen-approval.ts"]
+const mainFiles = ["src/main/ipc.ts", "src/main/sources.ts", "src/main/projector.ts", "src/main/control.ts", "src/main/locale.ts", "src/main/receiver.ts", "src/main/screen-approval.ts", "src/main/recitation.ts"]
   .map(read)
   .join("\n");
 
@@ -24,8 +37,8 @@ describe("IPC channel whitelist", () => {
     const handled = new Set(all(/ipcMain\.(?:handle|on)\("([^"]+)"/g, mainFiles));
     // `handle("sources:...")` helper of sources.ts registers through ipcMain.handle.
     for (const c of all(/\bhandle\("(sources:[^"]+)"/g, mainFiles)) handled.add(c);
-    // Same for the `handle<T>("control:...")` helper of control.ts and `handle("receiver:...")` of receiver.ts.
-    for (const c of all(/\bhandle(?:<[^>]*>)?\("((?:control|receiver):[^"]+)"/g, mainFiles)) handled.add(c);
+    // Same for the `handle<T>("control:...")` helper of control.ts, `handle("receiver:...")` of receiver.ts, and `handle("recitation:...")` of recitation.ts.
+    for (const c of all(/\bhandle(?:<[^>]*>)?\("((?:control|receiver|recitation):[^"]+)"/g, mainFiles)) handled.add(c);
     for (const c of [...all(/ipcRenderer\.invoke\("([^"]+)"/g, preload), ...all(/ipcRenderer\.send\("([^"]+)"/g, preload)]) {
       expect(handled.has(c), `no handler for ${c}`).toBe(true);
     }
@@ -71,5 +84,20 @@ describe("IPC channel whitelist", () => {
     expect(handled).toEqual(new Set(RECEIVER_INVOKE_CHANNELS));
     expect(receiver).toMatch(/fromMain\(e\)/);
     expect(receiver).not.toMatch(/getAllWindows/);
+  });
+
+  it("exposes the recitation channels in the preload, checks the sender, and never broadcasts to every window", () => {
+    expect(new Set(all(/ipcRenderer\.invoke\("(recitation:[^"]+)"/g, preload))).toEqual(new Set(RECITATION_INVOKE_CHANNELS));
+    expect(new Set(all(/ipcRenderer\.send\("(recitation:[^"]+)"/g, preload))).toEqual(new Set(RECITATION_SEND_CHANNELS));
+    expect(new Set(all(/ipcRenderer\.postMessage\("(recitation:[^"]+)"/g, preload))).toEqual(new Set(RECITATION_PORT_CHANNELS));
+    expect(new Set(all(/ipcRenderer\.(?:on|removeListener)\("(recitation:[^"]+)"/g, preload))).toEqual(new Set(RECITATION_EVENT_CHANNELS));
+    const recitation = read("src/main/recitation.ts");
+    const handled = new Set([
+      ...all(/\bhandle(?:<[^>]*>)?\("(recitation:[^"]+)"/g, recitation),
+      ...all(/ipcMain\.(?:handle|on)\("(recitation:[^"]+)"/g, recitation),
+    ]);
+    expect(handled).toEqual(new Set([...RECITATION_INVOKE_CHANNELS, ...RECITATION_SEND_CHANNELS, ...RECITATION_PORT_CHANNELS]));
+    expect(recitation).toMatch(/fromMain\(e\)/);
+    expect(recitation).not.toMatch(/getAllWindows/);
   });
 });

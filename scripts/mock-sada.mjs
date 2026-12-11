@@ -5,7 +5,9 @@
 // The pairing code is printed here; it is accepted automatically after APPROVE_AFTER_MS (8 s by default), or by hand:
 //   curl -X POST 'http://127.0.0.1:8787/__mock/approve'
 // Manual control (outside the contract): /__mock/live?type=khutba&title=… , /__mock/idle , /__mock/revoke ,
-// /__mock/conflict?on=1 , /__mock/rotate . The same engine serves the tests (tests/helpers.ts).
+// /__mock/conflict?on=1 , /__mock/rotate , /__mock/preview?on=1 , /__mock/verse?on=1 , /__mock/screens?on=1 (Quran text on the screens;
+// RECITATION_SCREENS=1 at launch). A minimal Régie (state, overlays) is served too, with the studio as compositor.
+// The same engine serves the tests (tests/helpers.ts).
 import { createServer } from "node:http";
 import { pathToFileURL } from "node:url";
 
@@ -45,6 +47,18 @@ export async function createMockSada({ port = 0, approveAfterMs = null, codeTtlS
     heartbeatInterval: 30,
     /** The web control room asks for the device's picture (outside a live). */
     preview: false,
+    /** Mosque setting: show Quran text on Sada Écran TVs (`config.recitation_screens`). */
+    recitationScreens: false,
+    /** HTTP status returned by `POST /api/v1/studio/live/recitation` (204 default, 404/500 in tests). */
+    recitationStatus: 204,
+    /** Régie overlays, with the studio composing. */
+    overlays: {
+      qr: { visible: false, url: "", label: "", corner: "tr" },
+      banner: { visible: false, title: "", subtitle: "" },
+      logo: { visible: false },
+      verse: { visible: false },
+    },
+    rev: 1,
     /** Another publisher (OBS…) has held the stream since `since`. */
     otherPublisher: false,
     since: new Date(Date.now() - 12 * 60_000).toISOString(),
@@ -154,6 +168,13 @@ export async function createMockSada({ port = 0, approveAfterMs = null, codeTtlS
     if (path === "/__mock/revoke") return mock.revokeAll(), json(200, { ok: true });
     if (path === "/__mock/rotate") return mock.rotateAll(), json(200, { ok: true });
     if (path === "/__mock/idle") return mock.setIdle(), json(200, { ok: true });
+    if (path === "/__mock/verse") {
+      mock.overlays.verse = { visible: url.searchParams.get("on") !== "0" };
+      mock.rev++;
+      return json(200, { ok: true });
+    }
+    if (path === "/__mock/preview") return (mock.preview = url.searchParams.get("on") !== "0"), json(200, { ok: true });
+    if (path === "/__mock/screens") return (mock.recitationScreens = url.searchParams.get("on") !== "0"), json(200, { ok: true });
     if (path === "/__mock/live") {
       mock.setLive({ type: url.searchParams.get("type") ?? "khutba", title: url.searchParams.get("title") ?? "Live", source: "manual" });
       return json(200, { ok: true });
@@ -212,6 +233,7 @@ export async function createMockSada({ port = 0, approveAfterMs = null, codeTtlS
           start_margin_s: MARGIN_S,
           token_path: "/api/v1/live/studio/token",
           whip_path: "/api/v1/live/studio/whip",
+          ...(mock.recitationScreens ? { recitation_screens: true } : {}),
         },
         preview: mock.preview && answer().command !== "live" ? { on: true, expires_in: 45, whip_path: "/api/v1/live/studio/preview/whip" } : null,
       };
@@ -252,6 +274,26 @@ export async function createMockSada({ port = 0, approveAfterMs = null, codeTtlS
       if (mock.manual) Object.assign(mock.manual, { type, title });
       return json(200, answer());
     }
+    const liveState = () => ({ reachable: true, scene: "khutba", override: false, rev: mock.rev, compositing: "studio", overlays: mock.overlays });
+    if (path === "/api/v1/studio/regie" && req.method === "GET") {
+      return json(200, { mosque: MOSQUE.name, status: liveState(), overlays: mock.overlays, scenes: [{ id: "khutba", kind: "camera", label: "Direct", scene_kind: "camera" }] });
+    }
+    if (path === "/api/v1/studio/live/status" && req.method === "GET") return json(200, liveState());
+    const overlay = /^\/api\/v1\/studio\/live\/overlays\/(qr|banner|logo|verse)$/.exec(path)?.[1];
+    if (overlay && req.method === "PATCH") {
+      const { setup: _setup, ...patch } = parsed();
+      mock.overlays[overlay] = { ...mock.overlays[overlay], ...patch };
+      mock.rev++;
+      return json(200, { ok: true, ...liveState() });
+    }
+    if (path === "/api/v1/studio/live/recitation" && req.method === "POST") {
+      if (log) console.log(`${new Date().toISOString()} recitation ${body}`);
+      if (mock.recitationStatus === 204) {
+        res.writeHead(204);
+        return res.end();
+      }
+      return json(mock.recitationStatus, { error: `recitation ${mock.recitationStatus}` });
+    }
     if (path === "/api/v1/studio/unpair" && req.method === "POST") {
       dev.revoked = true;
       if (mock.manual?.deviceId === dev.id) mock.manual = null;
@@ -287,6 +329,7 @@ export async function createMockSada({ port = 0, approveAfterMs = null, codeTtlS
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   const mock = await createMockSada({ port: Number(process.env.PORT ?? 8787), approveAfterMs: Number(process.env.APPROVE_AFTER_MS ?? 8000), log: true });
   const t = nextFriday();
+  mock.recitationScreens = process.env.RECITATION_SCREENS === "1";
   mock.schedule = [
     { slot_id: "jumua-0@khutba", type: "khutba", title: "Khutba du vendredi", starts_at: iso(t), ends_at: iso(t + 45 * 60_000) },
     { slot_id: "dars-1@isha", type: "dars", title: "Dars after Isha", starts_at: iso(t + 6 * 3600_000), ends_at: iso(t + 7 * 3600_000) },

@@ -4,6 +4,7 @@ import { ApiError } from "../core/errors";
 import { t } from "../core/messages";
 import { isValidMosqueSlug, normalizeHttpBaseUrl } from "../core/receiver/discovery";
 import { validateBrowserSourceUrl } from "../core/sources/browser-source";
+import type { RecitationPosition } from "../core/recitation/types";
 
 /** Validation of what the renderer sends over IPC: the main process holds the device secret, so it trusts nothing. */
 
@@ -70,11 +71,11 @@ const str = (v: unknown, max: number): v is string => typeof v === "string" && v
 
 /** Exact overlay payload per kind (same fields and limits as the form); anything else is dropped or refused. */
 export function parseOverlay(kind: unknown, payload: unknown): { kind: OverlayKind; payload: Record<string, unknown> } | null {
-  if (kind !== "qr" && kind !== "banner" && kind !== "logo") return null;
+  if (kind !== "qr" && kind !== "banner" && kind !== "logo" && kind !== "verse") return null;
   if (!payload || typeof payload !== "object" || Array.isArray(payload)) return null;
   const p = payload as Record<string, unknown>;
   if (typeof p.visible !== "boolean") return null;
-  if (kind === "logo") return { kind, payload: { visible: p.visible } };
+  if (kind === "logo" || kind === "verse") return { kind, payload: { visible: p.visible } };
   if (kind === "banner") {
     if (!str(p.title, 120) || !str(p.subtitle, 160)) return null;
     return { kind, payload: { visible: p.visible, title: p.title, subtitle: p.subtitle } };
@@ -157,3 +158,41 @@ export const SOURCE_INVOKE_CHANNELS = [
 export const SOURCE_SEND_CHANNELS = ["sources:browser-frame-ack"] as const;
 /** Main -> UI. */
 export const SOURCE_EVENT_CHANNELS = ["sources:browser-frame", "sources:browser-status-changed"] as const;
+
+/** Largest 16 kHz mono PCM chunk accepted from the renderer (~512 ms = 8192 Float32 samples). */
+export const MAX_RECITATION_CHUNK_SAMPLES = 8_192;
+
+/** Validates a 16 kHz mono Float32 PCM audio chunk received over the recitation MessagePort. */
+export function parseRecitationAudioChunk(v: unknown): Float32Array | null {
+  let samples: Float32Array;
+  if (v instanceof Float32Array) {
+    samples = v;
+  } else if (v instanceof ArrayBuffer) {
+    if (v.byteLength === 0 || v.byteLength % 4 !== 0) return null;
+    samples = new Float32Array(v);
+  } else if (ArrayBuffer.isView(v)) {
+    if (v.byteLength === 0 || v.byteLength % 4 !== 0) return null;
+    const copy = v.buffer.slice(v.byteOffset, v.byteOffset + v.byteLength);
+    samples = new Float32Array(copy);
+  } else {
+    return null;
+  }
+  if (samples.length === 0 || samples.length > MAX_RECITATION_CHUNK_SAMPLES) return null;
+  return samples;
+}
+
+/** A word position sent by the renderer for the screens: `null` (hidden), or `undefined` when malformed. */
+export function parseRecitationPosition(v: unknown): RecitationPosition | null | undefined {
+  if (v === null) return null;
+  if (!v || typeof v !== "object") return undefined;
+  const p = v as Record<string, unknown>;
+  const within = (n: unknown, max: number): n is number => typeof n === "number" && Number.isInteger(n) && n >= 1 && n <= max;
+  if (!within(p.surah, 114) || !within(p.ayah, 286) || !within(p.word, 1000)) return undefined;
+  return { surah: p.surah, ayah: p.ayah, word: p.word };
+}
+
+/** Channels of offline recitation tracking: narrow commands + MessagePort audio + events to the studio window. */
+export const RECITATION_INVOKE_CHANNELS = ["recitation:status", "recitation:start", "recitation:stop", "recitation:prefetch", "recitation:surah"] as const;
+export const RECITATION_SEND_CHANNELS = ["recitation:position", "recitation:tap-error"] as const;
+export const RECITATION_PORT_CHANNELS = ["recitation:audio-port"] as const;
+export const RECITATION_EVENT_CHANNELS = ["recitation:event"] as const;

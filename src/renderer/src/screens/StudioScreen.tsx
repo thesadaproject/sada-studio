@@ -54,11 +54,10 @@ export function StudioScreen({ kiosk }: { kiosk: KioskSnapshot }) {
   const level = useLevel(stream);
   // Incoming-audio mute: tracks are enabled/disabled live, without touching the transport.
   const mixer = useMemo(() => new InputAudioMixer(), []);
-  useEffect(() => {
-    // The microphone itself is what the mute acts on: with the mix on air, a muted microphone is silent in the mix while
-    // the sound of the screen and of the page goes on.
-    if (stream) mixer.mix([composited.rawStream ?? stream]);
-  }, [mixer, composited, stream]);
+  // The microphone itself is what the mute acts on: with the mix on air, a muted microphone is silent in the mix while
+  // the sound of the screen and of the page goes on. Every capture is followed, not only the preview's: a live started
+  // before the preview, or a source swapped while live, opens its own, and the mute must cut that one.
+  useEffect(() => composited.onRawChange((raw) => mixer.mix([raw])), [mixer, composited]);
   useEffect(() => () => mixer.dispose(), [mixer]);
   // Mute and restore apply here at once; the orchestrator mirrors the value (best effort, retries) for the web Régie.
   // One Redux store holds the Régie and the microphone for the panel, the shortcuts and the local API.

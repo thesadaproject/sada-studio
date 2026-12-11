@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.8.0](https://github.com/thesadaproject/sada-studio/compare/v0.7.0...v0.8.0) (2026-12-11)
+
+
+### Features
+
+* **recitation:** track the recitation and subtitle the verse on air ([#42](https://github.com/thesadaproject/sada-studio/issues/42)) ([ae2ed2b](https://github.com/thesadaproject/sada-studio/commit/ae2ed2bfbe40317d58686385a7af86e562de30a9))
+
+
+### Bug Fixes
+
+* **audio:** mute the microphone of every capture, not only the preview's ([#43](https://github.com/thesadaproject/sada-studio/issues/43)) ([38d981d](https://github.com/thesadaproject/sada-studio/commit/38d981d6a39bb8d61332fa39c24e149434333836))
+
 ## [0.7.0](https://github.com/thesadaproject/sada-studio/compare/v0.6.1...v0.7.0) (2026-12-09)
 
 

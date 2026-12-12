@@ -51,7 +51,7 @@ export function createBroadcast(): {
   const composited = new CompositedSource(source, compositor, { audioMix });
   const session = new BroadcastSession({
     source: composited,
-    transportFactory: () => new WhipTransport({ signaling: whipSignaling }),
+    transportFactory: () => new WhipTransport({ signaling: whipSignaling, attempts: 2 }),
     connect: { maxVideoKbps: 4500 },
   });
   const previewSource = new SharedOutputSource(composited);

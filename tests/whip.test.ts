@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError, FatalError } from "../src/core/errors";
 import { SadaHttpApi, normalizeBaseUrl } from "../src/core/api/sada-api";
-import { WhipTransport, preferH264 } from "../src/core/transport/whip";
+import { IceNotEstablishedError, IceProbe, WhipTransport, preferH264 } from "../src/core/transport/whip";
 import { FakePeer, fakeStream, startMockSada, type MockSada } from "./helpers";
 
 let mock: MockSada;
@@ -105,6 +105,113 @@ describe("WhipTransport", () => {
     expect(err).toBeInstanceOf(FatalError);
     expect(err.code).toBe("conflict");
     expect(err.message).toMatch(/^A live is already running since \d\d:\d\d\.$/);
+  });
+
+  describe("media link not established (ICE)", () => {
+    const sessions = () => mock.requests.filter((r) => r.method === "POST" && r.url === "/api/v1/live/studio/whip").length;
+    const deletes = () => mock.requests.filter((r) => r.method === "DELETE").length;
+
+    it("single attempt: the timeout names what the peer saw, with no address in it", async () => {
+      const { api } = await paired();
+      const peer = new FakePeer();
+      peer.autoConnect = false;
+      peer.iceConnectionState = "checking";
+      const t = transportWith(api, peer, { connectTimeoutMs: 30 });
+      const pending = t.connect(fakeStream()).catch((e) => e);
+      await new Promise((r) => setTimeout(r, 5));
+      peer.emitCandidate("candidate:1 1 udp 2113937151 3f2a-b1c2.local 50000 typ host generation 0");
+      peer.emitCandidate("candidate:2 1 udp 1677729535 203.0.113.9 50001 typ srflx raddr 0.0.0.0 rport 0");
+      peer.emitIceError(701);
+      const err = await pending;
+      expect(err).toBeInstanceOf(IceNotEstablishedError);
+      expect(err.message).toBe("WebRTC link not established in time. ICE diagnostics: state checking/complete, host candidates 1 (mDNS 1), srflx 1, relay 0, errors 701.");
+      expect(err.message).not.toMatch(/203\.0\.113|\.local/);
+      expect(sessions()).toBe(1);
+      expect(deletes()).toBe(1); // the half-open server session is released
+      expect(peer.closed).toBe(true);
+    });
+
+    it("the ICE budget starts at the server's answer, not at the offer: a slow signaling does not eat it", async () => {
+      const { api } = await paired();
+      const peer = new FakePeer();
+      peer.autoConnect = false;
+      const slow = { ...api.whip, offer: async (sdp: string) => (await new Promise((r) => setTimeout(r, 80)), api.whip.offer(sdp)) };
+      const t = new WhipTransport({ signaling: slow, createPeer: () => peer as unknown as RTCPeerConnection, connectTimeoutMs: 50 });
+      const connecting = t.connect(fakeStream());
+      await new Promise((r) => setTimeout(r, 120)); // longer than connectTimeoutMs since the call, shorter since the answer
+      peer.setState("connected");
+      await expect(connecting).resolves.toBeUndefined();
+      await t.close();
+    });
+
+    it("attempts: 2 starts again with a fresh peer and a fresh server session, and succeeds", async () => {
+      const { api } = await paired();
+      const peers = [new FakePeer(), new FakePeer()];
+      peers[0]!.autoConnect = false; // first link never comes up
+      let n = 0;
+      const t = new WhipTransport({ signaling: api.whip, createPeer: () => peers[n++] as unknown as RTCPeerConnection, connectTimeoutMs: 30, attempts: 2 });
+      await t.connect(fakeStream());
+      expect(n).toBe(2);
+      expect(peers[0]!.closed).toBe(true);
+      expect(peers[1]!.closed).toBe(false);
+      expect(peers[1]!.remote?.sdp).toBe("v=0\r\nanswer\r\n");
+      expect(sessions()).toBe(2);
+      expect(deletes()).toBe(1); // only the failed one was released
+      await t.close();
+      expect(deletes()).toBe(2);
+    });
+
+    it("attempts: 2 gives up after the second failure, with the diagnostics, and leaves nothing open", async () => {
+      const { api } = await paired();
+      const peers = [new FakePeer(), new FakePeer()];
+      peers.forEach((p) => (p.autoConnect = false));
+      let n = 0;
+      const t = new WhipTransport({ signaling: api.whip, createPeer: () => peers[n++] as unknown as RTCPeerConnection, connectTimeoutMs: 20, attempts: 2 });
+      const err = await t.connect(fakeStream()).catch((e) => e);
+      expect(err).toBeInstanceOf(IceNotEstablishedError);
+      expect(err.message).toMatch(/ICE diagnostics/);
+      expect(n).toBe(2);
+      expect(peers.every((p) => p.closed)).toBe(true);
+      expect(deletes()).toBe(2);
+    });
+
+    it("a signaling refusal (409) is never retried", async () => {
+      const { api } = await paired();
+      mock.whipStatus = 409;
+      let n = 0;
+      const t = new WhipTransport({ signaling: api.whip, createPeer: () => (n++, new FakePeer() as unknown as RTCPeerConnection), attempts: 3 });
+      const err = await t.connect(fakeStream()).catch((e) => e);
+      expect(err).toBeInstanceOf(FatalError);
+      expect(n).toBe(1);
+      expect(sessions()).toBe(1);
+    });
+
+    it("close() during a retry stops it: no new peer is built", async () => {
+      const { api } = await paired();
+      let n = 0;
+      const first = new FakePeer();
+      first.autoConnect = false;
+      const t = new WhipTransport({ signaling: api.whip, createPeer: () => ((n++ === 0 ? first : new FakePeer()) as unknown as RTCPeerConnection), connectTimeoutMs: 40, attempts: 3 });
+      const connecting = t.connect(fakeStream()).catch((e) => e);
+      await new Promise((r) => setTimeout(r, 15));
+      await t.close();
+      await connecting;
+      expect(n).toBe(1);
+    });
+  });
+
+  it("IceProbe counts candidate kinds from their text, keeps no address", () => {
+    const pc = new FakePeer();
+    pc.iceConnectionState = "failed";
+    pc.iceGatheringState = "gathering";
+    const probe = new IceProbe(pc as unknown as RTCPeerConnection);
+    pc.emitCandidate("candidate:1 1 udp 1 192.168.1.20 5000 typ host");
+    pc.emitCandidate("candidate:2 1 udp 1 xxxx.local 5001 typ host");
+    pc.emitCandidate("candidate:3 1 udp 1 1.2.3.4 5002 typ relay raddr 0.0.0.0 rport 0");
+    pc.emitIceError(701);
+    pc.emitIceError(701);
+    pc.emitIceError(401);
+    expect(probe.describe(pc as unknown as RTCPeerConnection)).toBe("ICE diagnostics: state failed/gathering, host candidates 2 (mDNS 1), srflx 0, relay 1, errors 701,401.");
   });
 
   it("a network error remains retryable", async () => {

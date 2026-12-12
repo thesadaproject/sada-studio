@@ -19,6 +19,60 @@ export interface WhipOptions {
   connectTimeoutMs?: number;
   /** Grace delay before declaring a "disconnected" link lost (it often comes back by itself). */
   disconnectGraceMs?: number;
+  /**
+   * How many times the first connection is tried (a fresh peer and a fresh server session each time) when the media
+   * link does not come up (ICE timeout or failure). Signaling errors are never retried here. Default 1.
+   */
+  attempts?: number;
+}
+
+/** The signaling worked but the media link (ICE/DTLS) did not come up: the one failure worth a second try. */
+export class IceNotEstablishedError extends Error {
+  override readonly name = "IceNotEstablishedError";
+}
+
+/**
+ * What the peer saw while connecting, to put a name on a "link not established" error without a Mac at hand:
+ * which candidates it gathered (host, mDNS-obfuscated, server-reflexive, relay), the STUN/TURN error codes it got
+ * (701 = a host candidate could not be gathered) and where ICE stopped. Counts and states only: no address, no secret.
+ */
+export class IceProbe {
+  private host = 0;
+  private mdns = 0;
+  private srflx = 0;
+  private relay = 0;
+  private readonly errors = new Set<number>();
+
+  constructor(pc: Pick<RTCPeerConnection, "addEventListener">) {
+    pc.addEventListener("icecandidate", (ev) => this.onCandidate((ev as RTCPeerConnectionIceEvent).candidate?.candidate));
+    pc.addEventListener("icecandidateerror", (ev) => {
+      const code = (ev as RTCPeerConnectionIceErrorEvent).errorCode;
+      if (typeof code === "number" && this.errors.size < 5) this.errors.add(code);
+    });
+  }
+
+  private onCandidate(line: string | undefined): void {
+    // candidate:<foundation> <component> <proto> <priority> <address> <port> typ <type> ...
+    const f = line?.split(" ");
+    if (!f || f.length < 8) return;
+    const [address, type] = [f[4] ?? "", f[7]];
+    if (type === "host") {
+      this.host++;
+      if (address.endsWith(".local")) this.mdns++;
+    } else if (type === "srflx" || type === "prflx") this.srflx++;
+    else if (type === "relay") this.relay++;
+  }
+
+  describe(pc: Pick<RTCPeerConnection, "iceConnectionState" | "iceGatheringState">): string {
+    return t("whip.diag", {
+      state: `${pc.iceConnectionState ?? "?"}/${pc.iceGatheringState ?? "?"}`,
+      host: this.host,
+      mdns: this.mdns,
+      srflx: this.srflx,
+      relay: this.relay,
+      errors: [...this.errors].join(",") || "-",
+    });
+  }
 }
 
 /** WHIP transport: a sending RTCPeerConnection, negotiated in a single HTTP round trip. */
@@ -39,39 +93,73 @@ export class WhipTransport implements Transport {
   }
 
   async connect(stream: MediaStream, options: ConnectOptions = {}): Promise<void> {
+    const attempts = Math.max(1, this.opts.attempts ?? 1);
+    for (let n = 1; ; n++) {
+      try {
+        await this.attempt(stream, options);
+        return;
+      } catch (e) {
+        const err = classifySignalingError(e);
+        if (n >= attempts || this.closing || !(err instanceof IceNotEstablishedError)) {
+          await this.close();
+          throw err;
+        }
+        await this.dropAttempt(); // same transport, fresh peer and fresh server session
+      }
+    }
+  }
+
+  private async attempt(stream: MediaStream, options: ConnectOptions): Promise<void> {
     const pc = (this.opts.createPeer ?? (() => new RTCPeerConnection()))();
     this.pc = pc;
-    try {
-      for (const track of stream.getTracks()) {
-        if (track.kind === "video") track.contentHint = "motion";
-        const tr = pc.addTransceiver(track, { direction: "sendonly", streams: [stream] });
-        if (track.kind === "video") preferH264(tr);
-      }
-      await this.limitVideo(pc, options);
-
-      pc.onicecandidate = (ev) => {
-        if (!ev.candidate) return;
-        const line = `a=${ev.candidate.candidate}\r\n`;
-        if (this.resource) void this.sendIce(line);
-        else this.pendingIce.push(line);
-      };
-      const connected = this.waitConnected(pc, this.opts.connectTimeoutMs ?? 10_000);
-      pc.onconnectionstatechange = () => this.onState(pc);
-
-      await pc.setLocalDescription(await pc.createOffer());
-      await this.waitGathered(pc, this.opts.gatherTimeoutMs ?? 2_000);
-      const sdp = pc.localDescription?.sdp;
-      if (!sdp) throw new Error(t("whip.emptyOffer"));
-
-      const { answer, resource } = await this.opts.signaling.offer(sdp);
-      this.resource = resource;
-      await pc.setRemoteDescription({ type: "answer", sdp: answer });
-      if (this.pendingIce.length) void this.sendIce(this.pendingIce.splice(0).join(""));
-      await connected;
-    } catch (e) {
-      await this.close();
-      throw classifySignalingError(e);
+    const probe = new IceProbe(pc);
+    for (const track of stream.getTracks()) {
+      if (track.kind === "video") track.contentHint = "motion";
+      const tr = pc.addTransceiver(track, { direction: "sendonly", streams: [stream] });
+      if (track.kind === "video") preferH264(tr);
     }
+    await this.limitVideo(pc, options);
+
+    pc.onicecandidate = (ev) => {
+      if (!ev.candidate) return;
+      const line = `a=${ev.candidate.candidate}\r\n`;
+      if (this.resource) void this.sendIce(line);
+      else this.pendingIce.push(line);
+    };
+
+    await pc.setLocalDescription(await pc.createOffer());
+    await this.waitGathered(pc, this.opts.gatherTimeoutMs ?? 2_000);
+    const sdp = pc.localDescription?.sdp;
+    if (!sdp) throw new Error(t("whip.emptyOffer"));
+
+    const { answer, resource } = await this.opts.signaling.offer(sdp);
+    if (this.closing) {
+      await this.opts.signaling.close(resource).catch(() => undefined); // stopped while the offer was in flight
+      throw new Error(t("whip.refused"));
+    }
+    this.resource = resource;
+    await pc.setRemoteDescription({ type: "answer", sdp: answer });
+    if (this.pendingIce.length) void this.sendIce(this.pendingIce.splice(0).join(""));
+    // The ICE budget starts once the server has answered: gathering and the signaling round trip (browser, back office,
+    // relay) used to eat 2 s or more of the 10 s the relay itself grants before giving up on the handshake.
+    await this.waitConnected(pc, this.opts.connectTimeoutMs ?? 10_000, probe);
+    pc.onconnectionstatechange = () => this.onState(pc); // only a link that came up can be "lost"
+    this.onState(pc);
+  }
+
+  /** Throws a failed attempt away (server session deleted, peer closed) so that the next one starts clean. */
+  private async dropAttempt(): Promise<void> {
+    clearTimeout(this.graceTimer);
+    const { pc, resource } = this;
+    this.pc = null;
+    this.resource = null;
+    this.pendingIce.length = 0;
+    if (pc) {
+      pc.onconnectionstatechange = null;
+      pc.onicecandidate = null;
+    }
+    if (resource) await this.opts.signaling.close(resource).catch(() => undefined);
+    pc?.close();
   }
 
   async getStats(): Promise<TransportStats> {
@@ -121,15 +209,7 @@ export class WhipTransport implements Transport {
   async close(): Promise<void> {
     if (this.closing) return;
     this.closing = true;
-    clearTimeout(this.graceTimer);
-    const resource = this.resource;
-    this.resource = null;
-    if (resource) await this.opts.signaling.close(resource).catch(() => undefined);
-    if (this.pc) {
-      this.pc.onconnectionstatechange = null;
-      this.pc.onicecandidate = null;
-      this.pc.close();
-    }
+    await this.dropAttempt();
   }
 
   private async sendIce(fragment: string): Promise<void> {
@@ -151,16 +231,23 @@ export class WhipTransport implements Transport {
     }
   }
 
-  private waitConnected(pc: RTCPeerConnection, timeoutMs: number): Promise<void> {
+  private waitConnected(pc: RTCPeerConnection, timeoutMs: number, probe: IceProbe): Promise<void> {
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error(t("whip.timeout"))), timeoutMs);
+      const done = () => {
+        clearTimeout(timer);
+        pc.removeEventListener("connectionstatechange", check);
+      };
+      const timer = setTimeout(() => {
+        done();
+        reject(new IceNotEstablishedError(`${t("whip.timeout")} ${probe.describe(pc)}`));
+      }, timeoutMs);
       const check = () => {
         if (pc.connectionState === "connected") {
-          clearTimeout(timer);
+          done();
           resolve();
         } else if (pc.connectionState === "failed" || pc.connectionState === "closed") {
-          clearTimeout(timer);
-          reject(new Error(t("whip.refused")));
+          done();
+          reject(new IceNotEstablishedError(`${t("whip.refused")} ${probe.describe(pc)}`));
         }
       };
       pc.addEventListener("connectionstatechange", check);

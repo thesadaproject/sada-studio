@@ -14,6 +14,7 @@ export class FakePeer extends EventTarget {
   localDescription: { type: string; sdp: string } | null = null;
   remote: { type: string; sdp: string } | null = null;
   closed = false;
+  iceConnectionState: RTCIceConnectionState = "new";
   onicecandidate: ((e: unknown) => void) | null = null;
   onconnectionstatechange: (() => void) | null = null;
   bytes = 0;
@@ -42,6 +43,12 @@ export class FakePeer extends EventTarget {
   }
   close() {
     this.closed = true;
+  }
+  emitCandidate(candidate: string) {
+    this.dispatchEvent(Object.assign(new Event("icecandidate"), { candidate: { candidate } }));
+  }
+  emitIceError(errorCode: number) {
+    this.dispatchEvent(Object.assign(new Event("icecandidateerror"), { errorCode }));
   }
   setState(s: RTCPeerConnectionState) {
     this.connectionState = s;

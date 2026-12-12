@@ -15,6 +15,7 @@ import { FilePersistStore, SafeDeviceStore } from "./device-store";
 import { resolveFfmpeg } from "./ffmpeg-io";
 import { etagOf, isResourcePath, isSceneId, isTransition, parseOverlay, parseRegieCommand } from "./ipc-guards";
 import { log } from "./log";
+import { createSessionLogger } from "./session-log";
 import { startUpdater } from "./updater";
 import { collectWindowsFacts } from "./windows-facts";
 
@@ -137,7 +138,12 @@ export function registerIpc(version: string): Kiosk {
   );
   ipcMain.handle("kiosk:stop-live", () => run(async () => (await supervisor.stopLive(), null)));
   ipcMain.handle("kiosk:dismiss-conflict", () => supervisor.dismissConflict());
-  ipcMain.on("kiosk:report", (_e, r: unknown) => isReport(r) && supervisor.setReport(r));
+  const logSession = createSessionLogger(log);
+  ipcMain.on("kiosk:report", (_e, r: unknown) => {
+    if (!isReport(r)) return;
+    logSession(r);
+    supervisor.setReport(r);
+  });
   ipcMain.handle("kiosk:windows-facts", () => collectWindowsFacts());
   const resourceOf = (r: unknown): string => {
     if (!isResourcePath(r)) throw new ApiError(0, t("ipc.invalidResource"));

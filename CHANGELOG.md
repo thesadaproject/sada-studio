@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.1](https://github.com/thesadaproject/sada-studio/compare/v0.8.0...v0.8.1) (2026-12-12)
+
+
+### Bug Fixes
+
+* **whip:** retry a first connection that stalls in ICE, and say why in the error and the log ([#45](https://github.com/thesadaproject/sada-studio/issues/45)) ([cb87237](https://github.com/thesadaproject/sada-studio/commit/cb87237d1fb970aec8dd540ca3c6a90a6607246c))
+
 ## [0.8.0](https://github.com/thesadaproject/sada-studio/compare/v0.7.0...v0.8.0) (2026-12-11)
 
 

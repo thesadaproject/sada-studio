@@ -42,6 +42,14 @@ describe("who stays at the minbar", () => {
     expect(w.update([], 31).absenceS).toBe(30);
   });
 
+  it("does not take the room for the imam once they have left", () => {
+    const w = new MinbarWatch();
+    const room = { ...face(500), w: 24 };
+    expect(w.update([room], 0).absenceS).toBe(0); // a very wide shot: the only faces there are
+    w.update([face(300), room], 1);
+    expect(w.update([room], 31)).toEqual({ absenceS: 30, settledS: 0 });
+  });
+
   it("reports every 2 s, and at once when the imam takes place or leaves", () => {
     const prev = { report: { absenceS: 0, settledS: 3.9 }, atS: 10 };
     expect(worthSending(null, prev.report, 10)).toBe(true);

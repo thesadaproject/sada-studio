@@ -34,6 +34,8 @@ const MIN_WIDTH = 0.06 * FRAME_WIDTH;
 export class MinbarWatch {
   private spots: Spot[] = [];
   private lastFace: number | null = null;
+  /** Somebody that big was seen: smaller faces are the room's, and do not mean the minbar is occupied. */
+  private seenClose = false;
 
   update(faces: readonly Face[], nowS: number): MinbarReport {
     for (const s of this.spots) s.looks++;
@@ -57,7 +59,10 @@ export class MinbarWatch {
       }
     }
     this.spots = this.spots.filter((s) => nowS - s.last <= GAP_S);
-    if (faces.length > 0) this.lastFace = nowS;
+    const close = faces.some((f) => f.w >= MIN_WIDTH);
+    this.seenClose ||= close;
+    // a camera that only ever sees small faces (a very wide shot) still tells the end of the khutba by them
+    if (close || (faces.length > 0 && !this.seenClose)) this.lastFace = nowS;
     const stays = this.spots.filter((s) => s.hits >= MIN_HITS && s.hits >= RATIO * s.looks).map((s) => s.last - s.since);
     return { absenceS: this.lastFace === null ? null : nowS - this.lastFace, settledS: Math.max(0, ...stays) };
   }
@@ -65,6 +70,7 @@ export class MinbarWatch {
   reset(): void {
     this.spots = [];
     this.lastFace = null;
+    this.seenClose = false;
   }
 }
 

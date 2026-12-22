@@ -1,4 +1,5 @@
 import { t } from "../messages";
+import { waitGathered } from "./gathering";
 
 /** WHEP signaling (read side of WHIP): one offer, one answer, one DELETE. The HTTP implementation is in `api/sada-api.ts`. */
 export interface WhepSignaling {
@@ -47,7 +48,7 @@ export class WhepPlayer {
       const connected = this.waitConnected(pc, this.opts.connectTimeoutMs ?? 10_000);
       pc.onconnectionstatechange = () => this.onState(pc);
       await pc.setLocalDescription(await pc.createOffer());
-      await this.waitGathered(pc, this.opts.gatherTimeoutMs ?? 2_000);
+      await waitGathered(pc, this.opts.gatherTimeoutMs ?? 2_000);
       const sdp = pc.localDescription?.sdp;
       if (!sdp) throw new Error(t("whip.emptyOffer"));
       const { answer, resource } = await this.opts.signaling.offer(sdp);
@@ -102,20 +103,6 @@ export class WhepPlayer {
       };
       pc.addEventListener("connectionstatechange", check);
       check();
-    });
-  }
-
-  private waitGathered(pc: RTCPeerConnection, timeoutMs: number): Promise<void> {
-    if (pc.iceGatheringState === "complete") return Promise.resolve();
-    return new Promise((resolve) => {
-      const done = () => {
-        clearTimeout(timer);
-        pc.removeEventListener("icegatheringstatechange", onChange);
-        resolve();
-      };
-      const onChange = () => pc.iceGatheringState === "complete" && done();
-      const timer = setTimeout(done, timeoutMs);
-      pc.addEventListener("icegatheringstatechange", onChange);
     });
   }
 }

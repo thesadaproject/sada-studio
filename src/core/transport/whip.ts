@@ -1,5 +1,6 @@
 import { ApiError, FatalError } from "../errors";
 import { t } from "../messages";
+import { waitGathered } from "./gathering";
 import type { ConnectOptions, Transport, TransportStats } from "./types";
 
 /** WHIP signaling (RFC 9725): three calls. The HTTP implementation lives in `api/sada-api.ts`. */
@@ -128,7 +129,7 @@ export class WhipTransport implements Transport {
     };
 
     await pc.setLocalDescription(await pc.createOffer());
-    await this.waitGathered(pc, this.opts.gatherTimeoutMs ?? 2_000);
+    await waitGathered(pc, this.opts.gatherTimeoutMs ?? 2_000);
     const sdp = pc.localDescription?.sdp;
     if (!sdp) throw new Error(t("whip.emptyOffer"));
 
@@ -252,20 +253,6 @@ export class WhipTransport implements Transport {
       };
       pc.addEventListener("connectionstatechange", check);
       check();
-    });
-  }
-
-  private waitGathered(pc: RTCPeerConnection, timeoutMs: number): Promise<void> {
-    if (pc.iceGatheringState === "complete") return Promise.resolve();
-    return new Promise((resolve) => {
-      const done = () => {
-        clearTimeout(timer);
-        pc.removeEventListener("icegatheringstatechange", onChange);
-        resolve();
-      };
-      const onChange = () => pc.iceGatheringState === "complete" && done();
-      const timer = setTimeout(done, timeoutMs);
-      pc.addEventListener("icegatheringstatechange", onChange);
     });
   }
 

@@ -7,9 +7,8 @@
  * - Publishes the word position to the mosque's screens with the device credential, which stays in this process.
  * - Accepts 16 kHz mono Float32 PCM chunks over a validated MessagePort from the main Studio window only.
  */
-import { app, ipcMain, utilityProcess, type BrowserWindow, type IpcMainEvent, type IpcMainInvokeEvent, type MessagePortMain } from "electron";
+import { app, ipcMain, utilityProcess, type BrowserWindow, type IpcMainEvent, type MessagePortMain } from "electron";
 import { join } from "node:path";
-import { ApiError } from "../core/errors";
 import type { SadaHttpApi } from "../core/api/sada-api";
 import { Backoff } from "../core/kiosk/backoff";
 import type { KioskSupervisor } from "../core/kiosk/supervisor";
@@ -18,8 +17,8 @@ import { RecitationPublisher } from "../core/recitation/publisher";
 import { isSurahNumber } from "../core/recitation/quran-text";
 import { recitationSupported } from "../core/recitation/support";
 import { INITIAL_RECITATION_STATUS, type RecitationEvent, type RecitationStatus } from "../core/recitation/types";
-import type { IpcResult } from "../shared/ipc";
 import { parseRecitationAudioChunk, parseRecitationPosition, RECITATION_INVOKE_CHANNELS } from "./ipc-guards";
+import { windowIpc } from "./ipc-result";
 import { log as defaultLog } from "./log";
 import { quranTextStore } from "./quran-cache";
 import type { WorkerInMessage, WorkerOutMessage } from "./recitation-engine";
@@ -332,15 +331,6 @@ export class RecitationService {
   }
 }
 
-async function run<T>(fn: () => Promise<T> | T): Promise<IpcResult<T>> {
-  try {
-    return { ok: true, value: await fn() };
-  } catch (e) {
-    if (e instanceof ApiError) return { ok: false, status: e.status, message: e.message, ...(e.code ? { code: e.code } : {}) };
-    return { ok: false, status: 0, message: e instanceof Error ? e.message : String(e) };
-  }
-}
-
 /** What recitation needs from the paired device: its client and the mosque's setting. */
 export interface RecitationKiosk {
   api: Pick<SadaHttpApi, "publishRecitation" | "getQuranSurah">;
@@ -352,11 +342,7 @@ export interface RecitationKiosk {
  * Only the main Studio window may invoke or send; events go to that window alone.
  */
 export function registerRecitation(getMain: () => BrowserWindow | null, kiosk: RecitationKiosk): { dispose(): void } {
-  const mainContents = () => {
-    const w = getMain();
-    return w && !w.isDestroyed() ? w.webContents : null;
-  };
-  const fromMain = (e: IpcMainInvokeEvent | IpcMainEvent) => mainContents() !== null && e.sender === mainContents();
+  const { contents: mainContents, isSender: fromMain, handle } = windowIpc(getMain);
   const emit = (event: RecitationEvent) => mainContents()?.send("recitation:event", event);
 
   const cacheDir = join(app.getPath("userData"), "tilawa");
@@ -410,14 +396,6 @@ export function registerRecitation(getMain: () => BrowserWindow | null, kiosk: R
       // ignore
     }
   };
-
-  const handle = <T>(channel: string, fn: (arg: unknown) => Promise<T> | T) =>
-    ipcMain.handle(channel, (e, arg: unknown) =>
-      run(() => {
-        if (!fromMain(e)) throw new ApiError(0, t("ipc.invalidSource"));
-        return fn(arg);
-      }),
-    );
 
   ipcMain.handle("recitation:status", (e) => (fromMain(e) ? service.getStatus() : { ...INITIAL_RECITATION_STATUS }));
   handle("recitation:start", () => {

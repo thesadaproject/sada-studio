@@ -33,6 +33,18 @@ jobs:
       - run: npm test
       - run: npm run build
 
+  contract:
+    # contract/studio.json is a copy of the server's file: a red check here means the server changed a value that
+    # this app reproduces (`npm run contract:update`). The unit tests check the app against the copy.
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node scripts/server-contract.mjs --check
+
   release-please:
     # Keeps the version PR up to date and, when it is merged, creates the tag vX.Y.Z and the GitHub Release.
     # A tag created with GITHUB_TOKEN triggers no workflow, so the installers below are built in this same

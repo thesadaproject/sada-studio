@@ -98,7 +98,7 @@ export function isDesktopSourceId(v: unknown): v is string {
 /**
  * Validates a receiver activation payload from the local UI.
  * Manual entry reuses `normalizeBaseUrl` (same rules and error messages as Studio pairing);
- * entries chosen from LAN `_sada._tcp` discovery allow any validated `http(s)` origin.
+ * entries chosen from LAN `_sada._tcp` discovery must be a full origin, under the same http rule.
  */
 export function parseReceiverActivation(v: unknown): { baseUrl: string; hint: string | null; displayId: number | null } {
   if (!v || typeof v !== "object" || Array.isArray(v)) throw new ApiError(0, t("ipc.invalidReceiver"));

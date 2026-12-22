@@ -9,7 +9,7 @@ const fr = {
   // API client
   "api.addressMissing": "Adresse de l'instance manquante.",
   "api.addressInvalid": "Adresse de l'instance invalide.",
-  "api.addressScheme": "L'adresse doit commencer par https:// (http n'est admis qu'en local).",
+  "api.addressScheme": "L'adresse doit commencer par https:// (http n'est admis que sur le réseau local).",
   "api.liveActiveSince": "Un direct est déjà en cours depuis {time}.",
   "api.liveActive": "Un direct est déjà en cours.",
   "api.pairingIncomplete": "Réponse d'appairage incomplète.",
@@ -201,7 +201,7 @@ export type MessageKey = keyof typeof fr;
 const en: Record<MessageKey, string> = {
   "api.addressMissing": "Instance address is missing.",
   "api.addressInvalid": "Instance address is invalid.",
-  "api.addressScheme": "The address must start with https:// (http is only allowed locally).",
+  "api.addressScheme": "The address must start with https:// (http is only allowed on the local network).",
   "api.liveActiveSince": "A live is already running since {time}.",
   "api.liveActive": "A live is already running.",
   "api.pairingIncomplete": "Incomplete pairing response.",

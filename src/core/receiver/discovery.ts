@@ -3,6 +3,8 @@
  * Pure functions only: mDNS socket browsing lives in `src/main/discovery-browse.ts`.
  */
 
+import { isLanHost } from "../net/ip";
+
 export const DISCOVERY_TIMEOUT_MS = 10_000;
 
 export interface DiscoveredStudio {
@@ -29,7 +31,7 @@ export function isValidMosqueSlug(value: unknown): value is string {
 }
 
 /**
- * Validates an explicit `http://` or `https://` base origin (no credentials, path, query or fragment;
+ * Validates an explicit `https://` base origin, or an `http://` one of the local network (no credentials, path, query or fragment;
  * a trailing `/` on the root is accepted and stripped to `url.origin`).
  */
 export function normalizeHttpBaseUrl(raw: unknown): string | null {
@@ -42,7 +44,7 @@ export function normalizeHttpBaseUrl(raw: unknown): string | null {
   } catch {
     return null;
   }
-  if (url.protocol !== "http:" && url.protocol !== "https:") return null;
+  if (url.protocol !== "https:" && !(url.protocol === "http:" && isLanHost(url.hostname))) return null;
   if (url.username || url.password) return null;
   if (url.pathname !== "/" || url.search || url.hash) return null;
   return url.origin;

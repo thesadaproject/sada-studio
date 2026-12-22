@@ -189,6 +189,7 @@ describe("receiver LAN discovery TXT validation", () => {
 
   it("rejects non-http(s) bases, paths/queries/credentials, invalid slugs and unknown protocol versions", () => {
     expect(normalizeHttpBaseUrl("ftp://sada.example.org")).toBeNull();
+    expect(normalizeHttpBaseUrl("http://sada.example.org")).toBeNull(); // http: local network only
     expect(normalizeHttpBaseUrl("console.sadakhutbah.org")).toBeNull();
     expect(normalizeHttpBaseUrl("https://sada.example.org/subpath")).toBeNull();
     expect(normalizeHttpBaseUrl("https://sada.example.org?x=1")).toBeNull();

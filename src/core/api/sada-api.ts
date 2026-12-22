@@ -1,3 +1,4 @@
+import { isLanHost } from "../net/ip";
 import { MUTE_PUSH_TIMEOUT_MS } from "../audio/mute-sync";
 import { ApiError, DeviceRevokedError } from "../errors";
 import { t } from "../messages";
@@ -39,18 +40,24 @@ const API = "/api/v1";
 const SDP = "application/sdp";
 const ICE = "application/trickle-ice-sdpfrag";
 
-/** Normalizes the typed address: https by default, http only locally, no path or trailing slash. */
+/**
+ * Normalizes the typed address: no path or trailing slash; http only towards the local network. Without a scheme,
+ * http is assumed for a local host and https for any other.
+ */
 export function normalizeBaseUrl(input: string): string {
   const raw = input.trim();
   if (!raw) throw new ApiError(0, t("api.addressMissing"));
   let url: URL;
   try {
-    url = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(raw) ? raw : `https://${raw}`);
+    if (/^[a-z][a-z0-9+.-]*:\/\//i.test(raw)) url = new URL(raw);
+    else {
+      url = new URL(`https://${raw}`);
+      if (isLanHost(url.hostname)) url = new URL(`http://${raw}`);
+    }
   } catch {
     throw new ApiError(0, t("api.addressInvalid"));
   }
-  const local = /^(localhost|127\.0\.0\.1|\[::1\]|.+\.local)$/.test(url.hostname);
-  if (url.protocol !== "https:" && !(url.protocol === "http:" && local)) {
+  if (url.protocol !== "https:" && !(url.protocol === "http:" && isLanHost(url.hostname))) {
     throw new ApiError(0, t("api.addressScheme"));
   }
   return url.origin;

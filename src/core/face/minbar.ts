@@ -2,7 +2,7 @@
  * From the faces of each picture to the two durations the server needs (pure, injected clock). Same rules as
  * `SettledFaces` and `FaceGate` of the server (`sada/faces.py`): change both together.
  */
-import type { Face } from "./yunet";
+import { FRAME_WIDTH, type Face } from "./yunet";
 
 export interface MinbarReport {
   /** Seconds since a frontal face was last seen; null: none seen yet. */
@@ -28,6 +28,8 @@ const GAP_S = 2.5;
 /** Seen in at least this share of the pictures, and at least three times: a stray detection is nobody. */
 const RATIO = 0.5;
 const MIN_HITS = 3;
+/** Smallest face that can settle: a wide shot of the room is full of small faces that do not move (`face_min_size`). */
+const MIN_WIDTH = 0.06 * FRAME_WIDTH;
 
 export class MinbarWatch {
   private spots: Spot[] = [];
@@ -37,6 +39,7 @@ export class MinbarWatch {
     for (const s of this.spots) s.looks++;
     const taken = new Set<Spot>();
     for (const f of faces) {
+      if (f.w < MIN_WIDTH) continue;
       const x = f.x + f.w / 2;
       const y = f.y + f.h / 2;
       const dist = (s: Spot) => Math.abs(x - s.x) + Math.abs(y - s.y);

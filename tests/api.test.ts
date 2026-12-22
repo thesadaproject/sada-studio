@@ -182,6 +182,18 @@ describe("heartbeat and manual live", () => {
     expect(normalizeReply({ config: { recitation_screens: "yes" } }).recitationScreens).toBe(false);
   });
 
+  it("makes the khutba's captions only for a server that asks, and reports them as this device", async () => {
+    const api = await paired();
+    expect((await api.heartbeat(report)).captionsLocal).toBe(false);
+    expect(await api.publishCaptions({ heard: [] })).toEqual({ kind: "unsupported" });
+    mock.captionsLocal = true;
+    expect((await api.heartbeat(report)).captionsLocal).toBe(true);
+    expect(await api.publishCaptions({ heard: [] })).toEqual({ kind: "refused" });
+    mock.setLive();
+    const heard = [{ id: 1, text: "نص", lang: "ar", sure: true }];
+    expect(await api.publishCaptions({ heard })).toMatchObject({ kind: "ok", wanted: true, translate: [{ id: 1, text: "نص" }] });
+  });
+
   it("reads config.recitation_screens from heartbeat and publishes live recitation positions", async () => {
     const api = await paired();
     expect((await api.heartbeat(report)).recitationScreens).toBe(false);

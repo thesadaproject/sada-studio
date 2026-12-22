@@ -1,5 +1,6 @@
 import { isLanHost } from "../net/ip";
 import { MUTE_PUSH_TIMEOUT_MS } from "../audio/mute-sync";
+import { parseReply, type CaptionsReply } from "../captions/protocol";
 import { ApiError, DeviceRevokedError } from "../errors";
 import { t } from "../messages";
 import type { MinbarReport } from "../face/minbar";
@@ -277,6 +278,24 @@ export class SadaHttpApi implements StudioApi {
   }
 
   /**
+   * What this studio heard of the khutba and translated (`POST /api/v1/studio/live/captions`, body: `toWire`).
+   * `200` answers what to do next; `404`, `409`, `422` and `429` are part of the conversation, anything else throws.
+   */
+  async publishCaptions(body: Record<string, unknown>): Promise<CaptionsReply> {
+    const res = await this.raw("POST", `${API}/studio/live/captions`, {
+      body: JSON.stringify(body),
+      headers: { "Content-Type": "application/json" },
+      device: true,
+      timeoutMs: 5_000,
+    });
+    if (res.status === 404) return { kind: "unsupported" };
+    if (res.status === 409) return { kind: "refused" };
+    if (res.status === 422) return { kind: "invalid" };
+    if (res.status === 429) return { kind: "busy", retryAfterS: Math.min(60, Math.max(1, Number(res.headers.get("Retry-After")) || 1)) };
+    return parseReply(await this.check(res));
+  }
+
+  /**
    * The text of a surah for the on-air subtitle (`GET /api/v1/studio/quran/{surah}`).
    *
    * Wire contract (lives only here):
@@ -549,6 +568,7 @@ export function normalizeReply(d: Record<string, unknown>): HeartbeatReply {
   const pv = d.preview as Record<string, unknown> | null | undefined;
   reply.preview = Boolean(pv && typeof pv === "object" && pv.on === true);
   reply.recitationScreens = cfg.recitation_screens === true;
+  reply.captionsLocal = cfg.captions_local === true;
   reply.recitationTranslation = cfg.recitation_translation === "ar" ? "ar" : "ar_fr";
   return reply;
 }

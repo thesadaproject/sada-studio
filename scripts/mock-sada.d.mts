@@ -24,6 +24,8 @@ export interface MockSada {
   recitationScreens: boolean;
   /** HTTP status returned by `POST /api/v1/studio/live/recitation`. */
   recitationStatus: number;
+  /** Mosque setting: the studio writes the khutba's captions itself (`config.captions_local`, with its route). */
+  captionsLocal: boolean;
   /** Régie overlays served to the studio. */
   overlays: Record<string, Record<string, unknown>>;
   rev: number;

@@ -27,6 +27,7 @@ import { runControlAction, type ControlContext } from "../control-actions";
 import { createStudioStore, muteWarningText, selectProgramView, storeControl, useStoreValue, watchProgramView } from "../store";
 import { toggleMic } from "@core/regie/thunks";
 import { useLocalSources } from "../local-sources";
+import { captionsText, useCaptions } from "../captions";
 import { useMinbarFace } from "../face";
 import { useRecitation } from "../recitation";
 import { RegiePanel } from "../components/RegiePanel";
@@ -258,6 +259,8 @@ export function StudioScreen({ kiosk }: { kiosk: KioskSnapshot }) {
   // Real-time Quran recitation tracking: while publishing (live, preview, or setup rehearsal), for the on-air subtitle
   // and/or the mosque's screens.
   const verseSupported = useStoreValue(regieStore, (s) => s.regie.server.verseSupported);
+  const captions = useCaptions({ live: active, muted: mic.muted });
+  const captionsLine = captionsText(captions);
   const recitation = useRecitation({
     demand: recitationDemand({
       publishing: active || previewing || setup.wanted,
@@ -268,6 +271,7 @@ export function StudioScreen({ kiosk }: { kiosk: KioskSnapshot }) {
     }),
     audioTrack: () => composited.outputAudioTrack,
     muted: mic.muted,
+    listening: captions.listening,
     compositor,
     translation: kiosk.recitationTranslation,
   });
@@ -445,6 +449,13 @@ export function StudioScreen({ kiosk }: { kiosk: KioskSnapshot }) {
                 />
               </div>
               <p className="m-0 mt-1 text-[0.8rem] text-muted">{str.preview.level}</p>
+              {captionsLine && (
+                <p role="status" className={`m-0 mt-2 text-[0.85rem] ${captions.state === "local" ? "text-green" : "text-muted"}`}>
+                  <span className="font-semibold">{str.captions.title}</span>
+                  {" : "}
+                  {captionsLine}
+                </p>
+              )}
             </div>
           </Card>
 

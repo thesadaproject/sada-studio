@@ -84,6 +84,12 @@ describe("server control", () => {
     const s2 = kioskTransition(s1, beat(reply({})));
     expect(s2.recitationScreens).toBe(false);
   });
+
+  it("tracks the captions setting, and keeps it while the server cannot be reached", () => {
+    const on = kioskTransition(paired(), beat(reply({ captionsLocal: true })));
+    expect(kioskTransition(on, { type: "HEARTBEAT_FAILED" }).captionsLocal).toBe(true);
+    expect(kioskTransition(on, beat(reply({}))).captionsLocal).toBe(false);
+  });
 });
 
 describe("manual live", () => {

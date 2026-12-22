@@ -12,6 +12,7 @@ import type {
   StreamMeta,
   TransitionMode,
 } from "../core/api/types";
+import type { CaptionsStatus } from "../core/captions/protocol";
 import type { CalibrationView, CaptureSettings, CaptureView } from "../core/capture/settings";
 import type { WindowsFacts } from "../core/health/health";
 import type { ClientReport, KioskView } from "../core/kiosk/supervisor";
@@ -195,11 +196,20 @@ export interface FaceBridge {
   look(rgba: Uint8Array): Promise<IpcResult<boolean>>;
 }
 
+/** Captions of the khutba made on this computer: the sound is the recitation's (`pushAudio`). */
+export interface CaptionsBridge {
+  status(): Promise<IpcResult<CaptionsStatus>>;
+  /** A live is being sent or not, its microphone cut or not. */
+  live(live: boolean, muted: boolean): Promise<IpcResult<null>>;
+  onStatus(cb: (s: CaptionsStatus) => void): () => void;
+}
+
 export interface StudioBridge {
   locale: LocaleBridge;
   receiver: ReceiverBridge;
   recitation: RecitationBridge;
   face: FaceBridge;
+  captions: CaptionsBridge;
   control: ControlBridge;
   capture: CaptureBridge;
   sources: SourcesBridge;

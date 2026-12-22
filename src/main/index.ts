@@ -12,6 +12,7 @@ import { ReceiverStore } from "./receiver-store";
 import { registerSources } from "./sources";
 import { registerRecitation } from "./recitation";
 import { registerFace } from "./face";
+import { registerCaptions } from "./captions";
 import { registerIpc, type Kiosk } from "./ipc";
 import { log } from "./log";
 import { startDiscoveryAdvertiser, type DiscoveryAdvertiser } from "./discovery-advertise";
@@ -31,7 +32,7 @@ app.setAboutPanelOptions({
   applicationVersion: app.getVersion(),
   copyright: `Copyright © ${new Date().getFullYear()} Sada`,
   credits:
-    "Recitation tracking: Tilawa (@tilawa/core, MIT) by yazinsai; acoustic model weights CC BY 4.0 (trained on Tarteel tlog and public Quran datasets); Quran text from Tanzil (tanzil.net); Amiri Quran font (SIL OFL 1.1); French translation by Muhammad Hamidullah, served by Sada; inference by ONNX Runtime (MIT). Face detection: YuNet (MIT).",
+    "Recitation tracking: Tilawa (@tilawa/core, MIT) by yazinsai; acoustic model weights CC BY 4.0 (trained on Tarteel tlog and public Quran datasets); Quran text from Tanzil (tanzil.net); Amiri Quran font (SIL OFL 1.1); French translation by Muhammad Hamidullah, served by Sada; inference by ONNX Runtime (MIT). Face detection: YuNet (MIT). Khutba captions: Arabic speech by NVIDIA FastConformer (CC BY 4.0), Whisper by OpenAI (MIT), translation by Tencent Hy-MT2 (Apache 2.0), run by sherpa-onnx (Apache 2.0) and llama.cpp (MIT).",
   website: "https://sadakhutbah.org",
   iconPath: app.isPackaged ? join(process.resourcesPath, "icon.png") : join(app.getAppPath(), "build/icon.png"),
 });
@@ -70,6 +71,7 @@ let kiosk: Kiosk | null = null;
 let sources: { dispose(): void } | null = null;
 let recitation: { dispose(): void } | null = null;
 let face: { dispose(): void } | null = null;
+let captions: { dispose(): void } | null = null;
 let control: { dispose(): void } | null = null;
 let closeProjector: (() => void) | null = null;
 let receiver: ReceiverRuntime | null = null;
@@ -268,7 +270,9 @@ function startStudioRuntime() {
     kiosk = registerIpc(app.getVersion());
     closeProjector = registerProjector(devUrl, () => win);
     sources = registerSources(() => win);
-    recitation = registerRecitation(() => win, kiosk);
+    const listened = registerRecitation(() => win, kiosk);
+    recitation = listened;
+    captions = registerCaptions(() => win, kiosk, listened);
     face = registerFace(() => win, kiosk);
     control = registerControl(() => win, () => kiosk, app.getPath("userData"));
     screenApproval = registerScreenApproval(kiosk, (channel, payload) => {
@@ -296,6 +300,7 @@ function teardownStudioRuntimeForDevSwitch() {
   sources?.dispose();
   recitation?.dispose();
   face?.dispose();
+  captions?.dispose();
   control?.dispose();
   tray?.destroy();
   tray = null;
@@ -337,6 +342,7 @@ app.on("before-quit", (event) => {
   sources?.dispose();
   recitation?.dispose();
   face?.dispose();
+  captions?.dispose();
   control?.dispose();
   receiverIpc?.dispose();
   receiver?.dispose();

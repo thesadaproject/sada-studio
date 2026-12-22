@@ -204,3 +204,7 @@ export function parseFaceFrame(v: unknown): Uint8Array | null {
 }
 
 export const FACE_INVOKE_CHANNELS = ["face:look"] as const;
+
+/** Captions of the khutba: the studio window tells whether a live is sent, and shows how they go. */
+export const CAPTIONS_INVOKE_CHANNELS = ["captions:status", "captions:live"] as const;
+export const CAPTIONS_EVENT_CHANNELS = ["captions:status-changed"] as const;

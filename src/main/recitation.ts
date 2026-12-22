@@ -337,11 +337,17 @@ export interface RecitationKiosk {
   supervisor: Pick<KioskSupervisor, "view" | "subscribe">;
 }
 
+/** The 16 kHz sound of the live, for whoever else listens to it: one tap on the microphone serves all. */
+export interface RecitationSound {
+  /** `null`: the page that was sending it is gone. */
+  listen(cb: (pcm: Float32Array | null) => void): () => void;
+}
+
 /**
  * Registers IPC handlers and the MessagePort audio tap for offline Quran recitation tracking.
  * Only the main Studio window may invoke or send; events go to that window alone.
  */
-export function registerRecitation(getMain: () => BrowserWindow | null, kiosk: RecitationKiosk): { dispose(): void } {
+export function registerRecitation(getMain: () => BrowserWindow | null, kiosk: RecitationKiosk): RecitationSound & { dispose(): void } {
   const { contents: mainContents, isSender: fromMain, handle } = windowIpc(getMain);
   const emit = (event: RecitationEvent) => mainContents()?.send("recitation:event", event);
 
@@ -385,6 +391,7 @@ export function registerRecitation(getMain: () => BrowserWindow | null, kiosk: R
     service.stop();
   };
 
+  const listeners = new Set<(pcm: Float32Array | null) => void>();
   let audioPort: MessagePortMain | null = null;
   const closePort = () => {
     if (!audioPort) return;
@@ -432,19 +439,26 @@ export function registerRecitation(getMain: () => BrowserWindow | null, kiosk: R
     audioPort = port;
     port.on("message", (msg) => {
       const pcm = parseRecitationAudioChunk(msg.data);
-      if (pcm) service.pushAudio(pcm);
+      if (!pcm) return;
+      service.pushAudio(pcm);
+      for (const cb of listeners) cb(pcm);
     });
     // The page that was tracking is gone (reload, crash): stop, and clear the screens.
     port.on("close", () => {
       if (audioPort !== port) return;
       audioPort = null;
       halt();
+      for (const cb of listeners) cb(null);
     });
     port.start();
   };
   ipcMain.on("recitation:audio-port", onAudioPort);
 
   return {
+    listen(cb) {
+      listeners.add(cb);
+      return () => void listeners.delete(cb);
+    },
     dispose() {
       for (const channel of RECITATION_INVOKE_CHANNELS) ipcMain.removeHandler(channel);
       ipcMain.removeListener("recitation:position", onPosition);

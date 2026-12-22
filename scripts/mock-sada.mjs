@@ -51,6 +51,8 @@ export async function createMockSada({ port = 0, approveAfterMs = null, codeTtlS
     recitationScreens: false,
     /** HTTP status returned by `POST /api/v1/studio/live/recitation` (204 default, 404/500 in tests). */
     recitationStatus: 204,
+    /** Mosque setting: the studio writes the khutba's captions itself (`config.captions_local`, with its route). */
+    captionsLocal: false,
     /** Régie overlays, with the studio composing. */
     overlays: {
       qr: { visible: false, url: "", label: "", corner: "tr" },
@@ -175,6 +177,7 @@ export async function createMockSada({ port = 0, approveAfterMs = null, codeTtlS
     }
     if (path === "/__mock/preview") return (mock.preview = url.searchParams.get("on") !== "0"), json(200, { ok: true });
     if (path === "/__mock/screens") return (mock.recitationScreens = url.searchParams.get("on") !== "0"), json(200, { ok: true });
+    if (path === "/__mock/captions") return (mock.captionsLocal = url.searchParams.get("on") !== "0"), json(200, { ok: true });
     if (path === "/__mock/live") {
       mock.setLive({ type: url.searchParams.get("type") ?? "khutba", title: url.searchParams.get("title") ?? "Live", source: "manual" });
       return json(200, { ok: true });
@@ -234,6 +237,7 @@ export async function createMockSada({ port = 0, approveAfterMs = null, codeTtlS
           token_path: "/api/v1/live/studio/token",
           whip_path: "/api/v1/live/studio/whip",
           ...(mock.recitationScreens ? { recitation_screens: true } : {}),
+          ...(mock.captionsLocal ? { captions_local: true } : {}),
         },
         preview: mock.preview && answer().command !== "live" ? { on: true, expires_in: 45, whip_path: "/api/v1/live/studio/preview/whip" } : null,
       };
@@ -294,6 +298,13 @@ export async function createMockSada({ port = 0, approveAfterMs = null, codeTtlS
       }
       return json(mock.recitationStatus, { error: `recitation ${mock.recitationStatus}` });
     }
+    if (mock.captionsLocal && path === "/api/v1/studio/live/captions" && req.method === "POST") {
+      const { heard = [], translated = [] } = parsed();
+      if (log && heard.length + translated.length) console.log(`${new Date().toISOString()} captions ${body}`);
+      if (answer().command !== "live") return json(409, { error: "This device is not sending the live.", code: "not_publishing" });
+      const translate = heard.filter((h) => h.lang === "ar" && h.sure).map((h) => ({ id: h.id, text: h.text, prompt: `Traduis en français, sans rien ajouter :\n\n${h.text}` }));
+      return json(200, { wanted: true, warm: true, translate });
+    }
     if (path === "/api/v1/studio/unpair" && req.method === "POST") {
       dev.revoked = true;
       if (mock.manual?.deviceId === dev.id) mock.manual = null;
@@ -330,6 +341,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   const mock = await createMockSada({ port: Number(process.env.PORT ?? 8787), approveAfterMs: Number(process.env.APPROVE_AFTER_MS ?? 8000), log: true });
   const t = nextFriday();
   mock.recitationScreens = process.env.RECITATION_SCREENS === "1";
+  mock.captionsLocal = process.env.CAPTIONS_LOCAL === "1";
   mock.schedule = [
     { slot_id: "jumua-0@khutba", type: "khutba", title: "Khutba du vendredi", starts_at: iso(t), ends_at: iso(t + 45 * 60_000) },
     { slot_id: "dars-1@isha", type: "dars", title: "Dars after Isha", starts_at: iso(t + 6 * 3600_000), ends_at: iso(t + 7 * 3600_000) },

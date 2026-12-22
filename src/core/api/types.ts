@@ -133,7 +133,8 @@ export interface LiveOverlays {
 export type AssetFetch = { changed: false } | { changed: true; etag: string; png: Uint8Array | null };
 
 /**
- * A screen of the mosque's imported template (`GET /api/v1/studio/live/screen/{ecran}`, CONTRACT.md):
+ * A screen of the mosque's imported template (`GET /api/v1/studio/live/screen/{ecran}`, `docs/studio-devices.md` of the
+ * sada repository):
  * `source: "gabarit"` → `html` is the page of that screen (fonts inlined, scripts removed, placeholders NOT filled),
  * `values` the variables to put in it, `countdown` the variable the studio updates every second;
  * `source: "engine"` → no template for it, `html` is null and the studio uses the engine's picture (`png`).

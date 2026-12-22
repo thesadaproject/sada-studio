@@ -1,26 +1,17 @@
-import { BrowserWindow, desktopCapturer, ipcMain, session, webContents, type IpcMainEvent, type IpcMainInvokeEvent } from "electron";
+import { BrowserWindow, desktopCapturer, ipcMain, session, webContents } from "electron";
 import { ApiError } from "../core/errors";
 import { t } from "../core/messages";
 import { PageAudioGrant } from "../core/sources/page-audio-grant";
 import { screenAudioSupport } from "../core/sources/screen-audio";
 import type { DesktopSourceInfo } from "../core/sources/types";
-import type { IpcResult } from "../shared/ipc";
 import { BrowserSourceService } from "./browser-source";
 import { isDesktopSourceId, parseBrowserSourceUrl, parseScreenRender } from "./ipc-guards";
+import { windowIpc } from "./ipc-result";
 import { ScreenRenderService } from "./screen-render";
 import { openMediaSettings, screenAccessStatus } from "./media-access";
 
 const THUMBNAIL = { width: 240, height: 135 };
 const MAX_SOURCES = 60;
-
-async function run<T>(fn: () => Promise<T> | T): Promise<IpcResult<T>> {
-  try {
-    return { ok: true, value: await fn() };
-  } catch (e) {
-    if (e instanceof ApiError) return { ok: false, status: e.status, message: e.message, ...(e.code ? { code: e.code } : {}) };
-    return { ok: false, status: 0, message: e instanceof Error ? e.message : String(e) };
-  }
-}
 
 /** macOS: refuse before asking when the user already said no (asking again never re-prompts). */
 function requireScreenAccess(): void {
@@ -40,24 +31,15 @@ export function registerSources(getMain: () => BrowserWindow | null): { dispose(
   let selected: string | null = null;
   const pageAudio = new PageAudioGrant();
 
-  const mainContents = () => {
-    const w = getMain();
-    return w && !w.isDestroyed() ? w.webContents : null;
-  };
-  const fromMain = (e: IpcMainInvokeEvent | IpcMainEvent) => mainContents() !== null && e.sender === mainContents();
-  const handle = <T>(channel: string, fn: (e: IpcMainInvokeEvent, ...args: unknown[]) => Promise<T> | T) =>
-    ipcMain.handle(channel, (e, ...args) => run(() => {
-      if (!fromMain(e)) throw new ApiError(0, t("ipc.invalidSource"));
-      return fn(e, ...args);
-    }));
+  const { contents: mainContents, isSender: fromMain, handle } = windowIpc(getMain);
 
   browser.onFrame((f) => mainContents()?.send("sources:browser-frame", f));
   browser.onStatus((s) => mainContents()?.send("sources:browser-status-changed", s));
 
   ipcMain.handle("sources:browser-status", (e) => (fromMain(e) ? browser.getStatus() : null));
-  handle("sources:browser-start", (_e, url) => browser.start({ url: parseBrowserSourceUrl(url) }));
+  handle("sources:browser-start", (url) => browser.start({ url: parseBrowserSourceUrl(url) }));
   handle("sources:browser-reload", () => browser.reload());
-  handle("sources:browser-set-visible", (_e, visible) => browser.setVisible(Boolean(visible)));
+  handle("sources:browser-set-visible", (visible) => browser.setVisible(Boolean(visible)));
   handle("sources:browser-stop", () => browser.stop());
   handle("sources:browser-audio-arm", () => {
     if (!browser.audioFrame()) return false;
@@ -68,7 +50,7 @@ export function registerSources(getMain: () => BrowserWindow | null): { dispose(
     if (fromMain(e)) browser.ackFrame();
   });
 
-  handle("sources:scene-render", (_e, req) => {
+  handle("sources:scene-render", (req) => {
     const r = parseScreenRender(req);
     if (!r) throw new ApiError(0, t("ipc.invalidSource"));
     return screens.render(r);
@@ -92,7 +74,7 @@ export function registerSources(getMain: () => BrowserWindow | null): { dispose(
         thumbnailDataUrl: s.thumbnail.isEmpty() ? "" : `data:image/jpeg;base64,${s.thumbnail.toJPEG(70).toString("base64")}`,
       }));
   });
-  handle("sources:screen-select", (_e, id) => {
+  handle("sources:screen-select", (id) => {
     if (id !== null && !isDesktopSourceId(id)) throw new ApiError(0, t("ipc.invalidSource"));
     selected = id;
     return null;

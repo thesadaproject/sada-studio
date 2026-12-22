@@ -1,5 +1,4 @@
-import { BrowserWindow, clipboard, globalShortcut, ipcMain, type IpcMainEvent, type IpcMainInvokeEvent } from "electron";
-import { ApiError } from "../core/errors";
+import { BrowserWindow, clipboard, globalShortcut, ipcMain } from "electron";
 import { t } from "../core/messages";
 import { isShortcutAction, type ControlRequest, type ControlResult, type ShortcutAction } from "../core/control/actions";
 import { FALLBACK_SCENE_IDS, commandFor, pickScene } from "../core/control/scenes";
@@ -7,11 +6,11 @@ import { RendererLink } from "../core/control/renderer-link";
 import { ControlService } from "../core/control/service";
 import { isValidPort, parseShortcutChange, type ControlSettings, type ControlView } from "../core/control/settings";
 import { ShortcutRegistry, type ShortcutStatus } from "../core/control/shortcuts";
-import type { IpcResult } from "../shared/ipc";
 import { ControlHttpHandler } from "./control-http";
 import { ControlServer } from "./control-server";
 import { ControlStore, newToken } from "./control-store";
 import type { Kiosk } from "./ipc";
+import { windowIpc } from "./ipc-result";
 import { log } from "./log";
 
 /**
@@ -27,11 +26,7 @@ export function registerControl(getMain: () => BrowserWindow | null, getKiosk: (
   let status = {} as Record<ShortcutAction, ShortcutStatus>;
   let apiError: string | null = null;
 
-  const mainContents = () => {
-    const w = getMain();
-    return w && !w.isDestroyed() ? w.webContents : null;
-  };
-  const fromMain = (e: IpcMainInvokeEvent | IpcMainEvent) => mainContents() !== null && e.sender === mainContents();
+  const { contents: mainContents, isSender: fromMain, handle } = windowIpc(getMain);
 
   const link = new RendererLink((id, request) => {
     const wc = mainContents();
@@ -97,16 +92,6 @@ export function registerControl(getMain: () => BrowserWindow | null, getKiosk: (
     api: { enabled: settings.api.enabled, port: settings.api.port, token: settings.api.token, running: server.listening, error: apiError, baseUrl: `http://127.0.0.1:${settings.api.port}` },
   });
   const save = () => store.save(settings);
-
-  const handle = <T>(channel: string, fn: (...args: unknown[]) => Promise<T> | T) =>
-    ipcMain.handle(channel, async (e, ...args): Promise<IpcResult<T>> => {
-      try {
-        if (!fromMain(e)) throw new ApiError(0, t("ipc.invalidSource"));
-        return { ok: true, value: await fn(...args) };
-      } catch (err) {
-        return { ok: false, status: 0, message: err instanceof Error ? err.message : String(err) };
-      }
-    });
 
   handle("control:get", () => view());
   handle("control:set-shortcut", (action, accelerator) => {

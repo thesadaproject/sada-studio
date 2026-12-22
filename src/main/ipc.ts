@@ -8,25 +8,17 @@ import { t } from "../core/messages";
 import { ApiError } from "../core/errors";
 import { KioskSupervisor, type ClientReport } from "../core/kiosk/supervisor";
 import type { UpdateGate } from "../core/kiosk/update-gate";
-import type { IpcResult, KioskSnapshot } from "../shared/ipc";
+import type { KioskSnapshot } from "../shared/ipc";
 import { FileAudioOffsetStore, FileCaptureSettingsStore } from "./capture-files";
 import { CaptureService } from "./capture-service";
 import { FilePersistStore, SafeDeviceStore } from "./device-store";
 import { resolveFfmpeg } from "./ffmpeg-io";
 import { etagOf, isResourcePath, isSceneId, isTransition, parseOverlay, parseRegieCommand } from "./ipc-guards";
+import { run } from "./ipc-result";
 import { log } from "./log";
 import { createSessionLogger } from "./session-log";
 import { startUpdater } from "./updater";
 import { collectWindowsFacts } from "./windows-facts";
-
-async function run<T>(fn: () => Promise<T>): Promise<IpcResult<T>> {
-  try {
-    return { ok: true, value: await fn() };
-  } catch (e) {
-    if (e instanceof ApiError) return { ok: false, status: e.status, message: e.message, ...(e.code ? { code: e.code } : {}) };
-    return { ok: false, status: 0, message: e instanceof Error ? e.message : String(e) };
-  }
-}
 
 const isMeta = (m: unknown): m is StreamMeta =>
   !!m && typeof m === "object" && ((m as StreamMeta).type === "khutba" || (m as StreamMeta).type === "dars" || (m as StreamMeta).type === "conference") && typeof (m as StreamMeta).title === "string";
@@ -188,7 +180,8 @@ export function registerIpc(version: string): Kiosk {
       return api.setLiveOverlay(o.kind, o.payload);
     }),
   );
-  // Programme assets the studio composes with (CONTRACT.md): mosque logo, engine picture of a scene, template screen.
+  // Programme assets the studio composes with (docs/studio-devices.md of the sada repository): mosque logo, engine
+  // picture of a scene, template screen.
   ipcMain.handle("regie:logo", (_e, etag: unknown) => run(() => api.getLiveLogo(etagOf(etag))));
   ipcMain.handle("regie:scene-image", (_e, id: unknown, setup: unknown, etag: unknown) =>
     run(async () => {

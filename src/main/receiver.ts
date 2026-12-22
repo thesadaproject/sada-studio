@@ -7,8 +7,6 @@ import {
   powerSaveBlocker,
   screen,
   session,
-  type IpcMainEvent,
-  type IpcMainInvokeEvent,
 } from "electron";
 import { join } from "node:path";
 import { ApiError } from "../core/errors";
@@ -21,9 +19,9 @@ import {
   type ReceiverConfig,
 } from "../core/receiver/mode";
 import { isAllowedReceiverNavigation, isServerErrorStatus } from "../core/receiver/navigation";
-import type { IpcResult } from "../shared/ipc";
 import { StudioDiscoveryBrowser } from "./discovery-browse";
 import { parseReceiverActivation } from "./ipc-guards";
+import { windowIpc } from "./ipc-result";
 import { log } from "./log";
 import { listDisplays } from "./projector";
 import type { ReceiverStore } from "./receiver-store";
@@ -507,25 +505,7 @@ export interface RegisterReceiverIpcOptions {
  */
 export function registerReceiverIpc(opts: RegisterReceiverIpcOptions): { dispose(): void } {
   const discovery = new StudioDiscoveryBrowser();
-
-  const mainContents = () => {
-    const w = opts.getTrustedWindow();
-    return w && !w.isDestroyed() ? w.webContents : null;
-  };
-  const fromMain = (e: IpcMainInvokeEvent | IpcMainEvent) => mainContents() !== null && e.sender === mainContents();
-
-  const handle = <T>(channel: string, fn: (...args: unknown[]) => Promise<T> | T) =>
-    ipcMain.handle(channel, async (e, ...args): Promise<IpcResult<T>> => {
-      try {
-        if (!fromMain(e)) throw new ApiError(0, t("ipc.invalidSource"));
-        return { ok: true, value: await fn(...args) };
-      } catch (err) {
-        if (err instanceof ApiError) {
-          return { ok: false, status: err.status, message: err.message, ...(err.code ? { code: err.code } : {}) };
-        }
-        return { ok: false, status: 0, message: err instanceof Error ? err.message : String(err) };
-      }
-    });
+  const { contents: mainContents, isSender: fromMain, handle } = windowIpc(opts.getTrustedWindow);
 
   ipcMain.handle("receiver:get", (e): ReceiverConfig => {
     if (!fromMain(e)) throw new ApiError(0, t("ipc.invalidSource"));

@@ -3,13 +3,13 @@
  * text, and which screen goes with which scene. Pure (no DOM): the page is loaded by the main process.
  */
 
-/** Screens and banners a template can provide (`sada/backoffice/gabarit.py::ECRANS`, `BANDEAUX`). */
+/** Screens and banners a template can provide (`sada/gabarit_antenne.py::ECRANS`, `BANDEAUX`). */
 export const ECRANS = ["avant", "priere", "entracte", "termine", "janaza", "dars_fin"] as const;
 export const BANDEAUX = ["khutba", "dars"] as const;
 const CONNUS: ReadonlySet<string> = new Set<string>([...ECRANS, ...BANDEAUX]);
 
-/** Variables of a screen, in the order `gabarit.remplir` replaces them (`gabarit.py::VARIABLES`). */
-export const VARIABLES = ["heure", "date", "jour", "cours", "titre", "mosquee", "ligne2", "arabe", "orateur", "serie", "seance", "logo"] as const;
+/** Variables of a screen, in the order `gabarit.remplir` replaces them (`sada/gabarit_antenne.py::VARIABLES`). */
+export const VARIABLES = ["heure", "date", "jour", "cours", "titre", "mosquee", "ligne2", "arabe", "orateur", "serie", "seance", "logo", "decompte"] as const;
 
 /** The template screen of a scene, or null when the scene has none (custom slate, tarawih…: the PNG is used). */
 export function ecranFor(sceneId: string): string | null {

@@ -230,6 +230,11 @@ describe("instance address", () => {
     expect(() => normalizeBaseUrl("http://console.example.org")).toThrow(/https/);
     expect(normalizeBaseUrl("console.sadakhutbah.org/")).toBe("https://console.sadakhutbah.org");
     expect(normalizeBaseUrl("http://localhost:8080/x")).toBe("http://localhost:8080");
+    // A self-hosted server on the mosque's network has no certificate.
+    expect(normalizeBaseUrl("http://192.168.1.40:8090")).toBe("http://192.168.1.40:8090");
+    expect(normalizeBaseUrl("192.168.1.40:8090")).toBe("http://192.168.1.40:8090");
+    expect(normalizeBaseUrl("https://192.168.1.40")).toBe("https://192.168.1.40");
+    expect(() => normalizeBaseUrl("http://8.8.8.8")).toThrow(/https/);
   });
 });
 

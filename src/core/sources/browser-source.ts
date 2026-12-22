@@ -1,3 +1,4 @@
+import { ipv4Octets, ipv6Groups } from "../net/ip";
 import { t } from "../messages";
 import type {
   BrowserSourceConfig,
@@ -32,13 +33,6 @@ const SIZE_WIDTH_RATIO: Record<BrowserSourceSize, number> = {
 
 const BLOCKED_SUFFIXES = [".localhost", ".local", ".localdomain", ".internal", ".intranet", ".lan", ".home.arpa"];
 
-function ipv4Octets(host: string): number[] | null {
-  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
-  if (!m) return null;
-  const o = m.slice(1).map(Number);
-  return o.every((n) => n <= 255) ? o : null;
-}
-
 function isPrivateIpv4([a, b, c]: number[]): boolean {
   return (
     a === 0 || // "this" network, 0.0.0.0
@@ -52,27 +46,6 @@ function isPrivateIpv4([a, b, c]: number[]): boolean {
     (a === 198 && (b === 18 || b === 19)) || // benchmarking
     a >= 224 // multicast and reserved
   );
-}
-
-/** The eight 16-bit groups of an IPv6 address (no brackets, no zone), or null when it is not one. */
-function ipv6Groups(host: string): number[] | null {
-  let h = host;
-  const tail = /(\d{1,3}(?:\.\d{1,3}){3})$/.exec(h);
-  if (tail) {
-    const o = ipv4Octets(tail[1]!);
-    if (!o) return null;
-    h = `${h.slice(0, -tail[1]!.length)}${((o[0]! << 8) | o[1]!).toString(16)}:${((o[2]! << 8) | o[3]!).toString(16)}`;
-  }
-  const halves = h.split("::");
-  if (halves.length > 2) return null;
-  const parse = (part: string) => (part === "" ? [] : part.split(":"));
-  const head = parse(halves[0]!);
-  const rest = halves.length === 2 ? parse(halves[1]!) : [];
-  const fill = 8 - head.length - rest.length;
-  if (halves.length === 2 ? fill < 1 : fill !== 0) return null;
-  const all = [...head, ...Array<string>(halves.length === 2 ? fill : 0).fill("0"), ...rest];
-  const groups = all.map((g) => (/^[0-9a-f]{1,4}$/i.test(g) ? parseInt(g, 16) : NaN));
-  return groups.length === 8 && groups.every((g) => !Number.isNaN(g)) ? groups : null;
 }
 
 function isPrivateIpv6(g: number[]): boolean {

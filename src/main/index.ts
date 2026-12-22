@@ -11,6 +11,7 @@ import { createReceiverRuntime, registerReceiverIpc, type ReceiverRuntime } from
 import { ReceiverStore } from "./receiver-store";
 import { registerSources } from "./sources";
 import { registerRecitation } from "./recitation";
+import { registerFace } from "./face";
 import { registerIpc, type Kiosk } from "./ipc";
 import { log } from "./log";
 import { startDiscoveryAdvertiser, type DiscoveryAdvertiser } from "./discovery-advertise";
@@ -30,7 +31,7 @@ app.setAboutPanelOptions({
   applicationVersion: app.getVersion(),
   copyright: `Copyright © ${new Date().getFullYear()} Sada`,
   credits:
-    "Recitation tracking: Tilawa (@tilawa/core, MIT) by yazinsai; acoustic model weights CC BY 4.0 (trained on Tarteel tlog and public Quran datasets); Quran text from Tanzil (tanzil.net); Amiri Quran font (SIL OFL 1.1); French translation by Muhammad Hamidullah, served by Sada; inference by ONNX Runtime (MIT).",
+    "Recitation tracking: Tilawa (@tilawa/core, MIT) by yazinsai; acoustic model weights CC BY 4.0 (trained on Tarteel tlog and public Quran datasets); Quran text from Tanzil (tanzil.net); Amiri Quran font (SIL OFL 1.1); French translation by Muhammad Hamidullah, served by Sada; inference by ONNX Runtime (MIT). Face detection: YuNet (MIT).",
   website: "https://sadakhutbah.org",
   iconPath: app.isPackaged ? join(process.resourcesPath, "icon.png") : join(app.getAppPath(), "build/icon.png"),
 });
@@ -68,6 +69,7 @@ let tray: Tray | null = null;
 let kiosk: Kiosk | null = null;
 let sources: { dispose(): void } | null = null;
 let recitation: { dispose(): void } | null = null;
+let face: { dispose(): void } | null = null;
 let control: { dispose(): void } | null = null;
 let closeProjector: (() => void) | null = null;
 let receiver: ReceiverRuntime | null = null;
@@ -267,6 +269,7 @@ function startStudioRuntime() {
     closeProjector = registerProjector(devUrl, () => win);
     sources = registerSources(() => win);
     recitation = registerRecitation(() => win, kiosk);
+    face = registerFace(() => win, kiosk);
     control = registerControl(() => win, () => kiosk, app.getPath("userData"));
     screenApproval = registerScreenApproval(kiosk, (channel, payload) => {
       for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.webContents.send(channel, payload);
@@ -292,6 +295,7 @@ function teardownStudioRuntimeForDevSwitch() {
   closeProjector?.();
   sources?.dispose();
   recitation?.dispose();
+  face?.dispose();
   control?.dispose();
   tray?.destroy();
   tray = null;
@@ -332,6 +336,7 @@ app.on("before-quit", (event) => {
   void kiosk?.capture.dispose();
   sources?.dispose();
   recitation?.dispose();
+  face?.dispose();
   control?.dispose();
   receiverIpc?.dispose();
   receiver?.dispose();

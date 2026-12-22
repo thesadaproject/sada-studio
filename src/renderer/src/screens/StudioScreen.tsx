@@ -27,6 +27,7 @@ import { runControlAction, type ControlContext } from "../control-actions";
 import { createStudioStore, muteWarningText, selectProgramView, storeControl, useStoreValue, watchProgramView } from "../store";
 import { toggleMic } from "@core/regie/thunks";
 import { useLocalSources } from "../local-sources";
+import { useMinbarFace } from "../face";
 import { useRecitation } from "../recitation";
 import { RegiePanel } from "../components/RegiePanel";
 import { RegiePreviewLayer } from "../components/RegiePreviewLayer";
@@ -270,6 +271,8 @@ export function StudioScreen({ kiosk }: { kiosk: KioskSnapshot }) {
     compositor,
     translation: kiosk.recitationTranslation,
   });
+  // The live is composed here: the server cannot see the minbar behind the waiting screen, this computer tells it.
+  useMinbarFace({ enabled: active && localCompositing(program, false), cameraOnAir: program.sceneKind !== "full", composited });
   // With the IP camera, the PC's own devices do not matter: the capture's tracks are what counts.
   const health = useHealth(
     kiosk,

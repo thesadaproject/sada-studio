@@ -2,6 +2,7 @@ import { isLanHost } from "../net/ip";
 import { MUTE_PUSH_TIMEOUT_MS } from "../audio/mute-sync";
 import { ApiError, DeviceRevokedError } from "../errors";
 import { t } from "../messages";
+import type { MinbarReport } from "../face/minbar";
 import { isSurahText, type SurahText } from "../recitation/quran-text";
 import type { WhipSignaling } from "../transport/whip";
 import type {
@@ -249,6 +250,23 @@ export class SadaHttpApi implements StudioApi {
     };
     const res = await this.raw("POST", `${API}/studio/live/recitation`, {
       body: JSON.stringify(body),
+      headers: { "Content-Type": "application/json" },
+      device: true,
+      timeoutMs: 5_000,
+    });
+    if (res.status === 404) return "unsupported";
+    await this.check(res);
+    return "ok";
+  }
+
+  /**
+   * What this studio sees at the minbar (`POST /api/v1/studio/live/face`): two durations, never a picture.
+   * Body `{"absence_s": n | null, "settled_s": n}`; `204` -> `"ok"`, `404` -> `"unsupported"` (older server).
+   */
+  async publishFace(report: MinbarReport): Promise<"ok" | "unsupported"> {
+    const round = (s: number) => Math.min(86_400, Math.round(s * 100) / 100);
+    const res = await this.raw("POST", `${API}/studio/live/face`, {
+      body: JSON.stringify({ absence_s: report.absenceS === null ? null : round(report.absenceS), settled_s: round(report.settledS) }),
       headers: { "Content-Type": "application/json" },
       device: true,
       timeoutMs: 5_000,

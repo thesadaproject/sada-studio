@@ -189,10 +189,17 @@ export interface RecitationBridge {
   onEvent(cb: (e: RecitationEvent) => void): () => void;
 }
 
+/** The imam at the minbar: one small picture of the camera at a time, looked at on this computer and forgotten. */
+export interface FaceBridge {
+  /** RGBA, 640x360. Answers once it has been looked at; false: there is no point in sending more. */
+  look(rgba: Uint8Array): Promise<IpcResult<boolean>>;
+}
+
 export interface StudioBridge {
   locale: LocaleBridge;
   receiver: ReceiverBridge;
   recitation: RecitationBridge;
+  face: FaceBridge;
   control: ControlBridge;
   capture: CaptureBridge;
   sources: SourcesBridge;

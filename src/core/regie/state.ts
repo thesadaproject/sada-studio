@@ -48,6 +48,8 @@ export interface ServerView {
   /** The server's copy of the mute (the local microphone is `mic.muted`). */
   micMuted: boolean;
   compositing: Compositing;
+  /** The scene was only picked off air (`preview_scene`): it is not the live's. */
+  offAirScene: boolean;
 }
 
 export interface OverlaysPatch {
@@ -113,6 +115,7 @@ const INITIAL_SERVER: ServerView = {
   verseSupported: false,
   micMuted: false,
   compositing: "server",
+  offAirScene: false,
 };
 const INITIAL_MIC: MuteSyncState = { muted: false, pending: false, synced: true, warning: null };
 
@@ -185,6 +188,9 @@ function applyServer(state: RegieState, s: LiveStatus, fresh: boolean, own?: rea
   const sv = state.server;
   if (typeof s.reachable === "boolean" && may("reachable")) sv.reachable = s.reachable;
   if (typeof s.scene === "string" && may("scene")) sv.scene = s.scene;
+  // The server answers and has no scene: nothing is on air, the scene of the last live must not be taken for the next one's.
+  else if (s.scene === null && s.reachable === true && may("scene")) sv.scene = "";
+  if (s.preview_scene !== undefined && may("scene")) sv.offAirScene = Boolean(s.preview_scene);
   if (typeof s.override === "boolean" && may("override")) sv.override = s.override;
   if (isTransition(s.transition) && may("transition")) sv.transition = s.transition;
   if (s.overlays && may("overlays")) {
@@ -335,6 +341,7 @@ export const selectProgramView = createSelector(
       micMuted,
       compositing: view.compositing,
       transition: view.transition,
+      confirmed: view.reachable && !view.offAirScene,
     };
   },
 );

@@ -7,11 +7,13 @@ import {
   needsTransition,
   newTransitionFrame,
   newVerseFadeState,
+  onAirProgram,
   programNeedsCanvas,
   stepVerseFade,
   TRANSITION_WAIT_MS,
   transitionFrame,
   type LayerFrame,
+  type OnAirProgram,
 } from "../program/logic";
 import { palette } from "../program/overlay-layout";
 import { cssFont, OverlayPainter, OVERLAY_FONTS, QURAN_FONT, verseContent } from "../program/overlay-painter";
@@ -37,6 +39,8 @@ export interface OutputCompositor {
   /** The programme (scenes, overlays) needs the canvas, whatever the web source and the screen do. */
   programActive?(): boolean;
   onProgramActiveChange?(cb: () => void): () => void;
+  /** A live begins or has ended: on air the camera only shows for a scene that shows it. */
+  setOnAir?(on: boolean): void;
 }
 
 /** Housekeeping of the programme's pictures (revalidation, template countdown, pre-rendering). */
@@ -84,7 +88,16 @@ export class StudioSceneCompositor implements SceneCompositor, OutputCompositor 
   private fps = DEFAULT_FPS;
 
   // --- programme (scenes and overlays, see setProgram) ---
+  /** What is drawn: `requested`, or on air what `onAirProgram` makes of it. */
   private program: ProgramView | null = null;
+  private requested: ProgramView | null = null;
+  private onAir = false;
+  /** The programme of the live in progress, once it had a scene. */
+  private held: OnAirProgram | null = null;
+  /** A scene of this live has been known and ready once: later changes do not close the microphone. */
+  private liveReady = false;
+  private micHeld = false;
+  private readonly micListeners = new Set<(held: boolean) => void>();
   private rehearsal = false;
   private forceLocal = false;
   private readonly io: ProgramIO | null;
@@ -125,17 +138,58 @@ export class StudioSceneCompositor implements SceneCompositor, OutputCompositor 
    * a scene change starts the transition (fade or cut) once the incoming scene's picture is there (1.5 s at most).
    */
   setProgram(view: ProgramView | null): void {
+    this.requested = view;
+    this.applyProgram(true);
+  }
+
+  /** Told before the first picture of a live is sent, so that picture is already the right one. */
+  setOnAir(on: boolean): void {
+    if (on === this.onAir) return;
+    this.onAir = on;
+    this.held = null;
+    this.liveReady = false;
+    this.transition = null;
+    this.applyProgram(false);
+  }
+
+  /** The microphone must stay closed (no scene known, or the first one not ready yet). Called at once, then on changes. */
+  onMicHeldChange(cb: (held: boolean) => void): () => void {
+    this.micListeners.add(cb);
+    cb(this.micHeld);
+    return () => this.micListeners.delete(cb);
+  }
+
+  private updateMic(): void {
+    const view = this.program;
+    const known = this.held?.known ?? false;
+    if (this.onAir && known && view && (view.sceneKind !== "full" || !this.assets || this.assets.settled(view.scene))) this.liveReady = true;
+    const held = this.onAir && !(known && this.liveReady);
+    if (held === this.micHeld) return;
+    this.micHeld = held;
+    for (const cb of this.micListeners) cb(held);
+  }
+
+  private applyProgram(animate: boolean): void {
     const prev = this.program;
+    let view = this.requested;
+    if (this.onAir) {
+      const next = onAirProgram(view, this.held);
+      if (next.view.scene !== "") this.held = next;
+      view = next.view;
+    }
     this.program = view;
     const local = localCompositing(view, this.composesLocally);
-    if (view && prev && local && prev.scene !== view.scene) {
+    if (animate && view && prev && local && prev.scene !== view.scene) {
       const mode = view.transition ?? "fade";
-      const fromKind = this.transition && this.transition.startedAt === null ? this.transition.fromKind : prev.sceneKind;
-      this.transition = needsTransition(fromKind, view.sceneKind, mode)
+      // A transition still waiting has not left its outgoing scene: that one is what is on screen.
+      const waiting = this.transition?.startedAt === null ? this.transition : null;
+      const from = waiting?.from ?? prev.scene;
+      const fromKind = waiting?.fromKind ?? prev.sceneKind;
+      this.transition = from !== view.scene && needsTransition(fromKind, view.sceneKind, mode)
         ? {
-            from: prev.scene,
+            from,
             fromKind,
-            fromLabel: prev.scenes.find((s) => s.id === prev.scene)?.label ?? "",
+            fromLabel: waiting?.fromLabel ?? prev.scenes.find((s) => s.id === prev.scene)?.label ?? "",
             mode,
             waitSince: performance.now(),
             startedAt: null,
@@ -200,6 +254,7 @@ export class StudioSceneCompositor implements SceneCompositor, OutputCompositor 
       this.programTimer = null;
     }
     this.updateActive();
+    this.updateMic();
   }
 
   private updateActive(): void {
@@ -297,6 +352,8 @@ export class StudioSceneCompositor implements SceneCompositor, OutputCompositor 
     }
     if (this.timer !== null || this.disposed || !this.canvas) return;
     this.timer = setInterval(() => this.drawFrame(), Math.round(1000 / this.fps));
+    // At once: the canvas may still hold an older picture, and it is what the live starts with.
+    this.drawFrame();
   }
 
   dispose(): void {
@@ -380,6 +437,7 @@ export class StudioSceneCompositor implements SceneCompositor, OutputCompositor 
     const canvas = this.canvas;
     const ctx = this.ctx;
     if (!canvas || !ctx) return;
+    if (this.micHeld) this.updateMic();
 
     const v = this.baseVideo;
     // Resizing clears the canvas and renegotiates the encoder: only when the real resolution changed.
@@ -402,9 +460,9 @@ export class StudioSceneCompositor implements SceneCompositor, OutputCompositor 
     const tr = this.transition;
     if (local && tr) {
       const now = performance.now();
-      // The bare camera has no picture to wait for.
-      const ready = view.sceneKind === "camera" || this.assets!.settled(view.scene);
-      if (tr.startedAt === null && (ready || now - tr.waitSince > TRANSITION_WAIT_MS)) tr.startedAt = now;
+      // The camera has no picture to wait for; after the neutral screen, a banner may come a little later than the camera.
+      const noWait = view.sceneKind === "camera" || (tr.from === "" && view.sceneKind === "banner");
+      if (tr.startedAt === null && (noWait || this.assets!.settled(view.scene) || now - tr.waitSince > TRANSITION_WAIT_MS)) tr.startedAt = now;
       sceneOut = tr.fromKind;
       if (tr.startedAt === null) {
         // Waiting for the incoming picture: the previous scene stays as it was.
@@ -591,6 +649,10 @@ export class CompositedSource implements MediaSourceStrategy {
   get outputAudioTrack(): MediaStreamTrack | null {
     const mix = this.audioMix;
     return (mix?.active ? mix.track : null) ?? this.raw?.getAudioTracks()[0] ?? null;
+  }
+
+  setOnAir(on: boolean): void {
+    this.compositor.setOnAir?.(on);
   }
 
   /** The browser/screen demand changed: switch between the raw stream and the canvas without releasing the source. */

@@ -15,7 +15,9 @@ import { registerFace } from "./face";
 import { registerLiveEvents } from "./live-events";
 import { registerCaptions } from "./captions";
 import { registerIpc, type Kiosk } from "./ipc";
+import { killFfmpeg, stopFfmpeg } from "./ffmpeg-io";
 import { log } from "./log";
+import { createQuitSequence } from "./quit";
 import { startDiscoveryAdvertiser, type DiscoveryAdvertiser } from "./discovery-advertise";
 import { registerScreenApproval } from "./screen-approval";
 
@@ -85,8 +87,6 @@ let studioRegistered = false;
 let screenApproval: { dispose(): void } | null = null;
 let discoveryAdvertiser: DiscoveryAdvertiser | null = null;
 let quitting = false;
-let waitingForDiscoveryShutdown = false;
-let discoveryShutdownComplete = false;
 
 const iconPath = () => (app.isPackaged ? join(process.resourcesPath, "icon.png") : join(app.getAppPath(), "build/icon.png"));
 
@@ -342,32 +342,36 @@ function relaunchIntoMode(target: AppMode) {
 }
 
 app.on("second-instance", showWindow);
+const holdQuit = createQuitSequence({
+  steps: [
+    {
+      name: "capture",
+      run: () => {
+        void kiosk?.capture.dispose();
+        return stopFfmpeg();
+      },
+    },
+    { name: "sources", run: () => sources?.dispose() },
+    { name: "recitation", run: () => recitation?.dispose() },
+    { name: "face", run: () => face?.dispose() },
+    { name: "live events", run: () => liveEvents?.dispose() },
+    { name: "captions", run: () => captions?.dispose() },
+    { name: "control", run: () => control?.dispose() },
+    { name: "receiver discovery", run: () => receiverIpc?.dispose() },
+    { name: "receiver", run: () => receiver?.dispose() },
+    { name: "screen approval", run: () => screenApproval?.dispose() },
+    { name: "network discovery", run: () => discoveryAdvertiser?.dispose() },
+  ],
+  quit: () => app.quit(),
+  forceExit: () => app.exit(0),
+  log,
+});
 app.on("before-quit", (event) => {
   quitting = true;
-  // ffmpeg must not outlive the application.
-  void kiosk?.capture.dispose();
-  sources?.dispose();
-  recitation?.dispose();
-  face?.dispose();
-  liveEvents?.dispose();
-  captions?.dispose();
-  control?.dispose();
-  receiverIpc?.dispose();
-  receiver?.dispose();
-  screenApproval?.dispose();
-  if (discoveryAdvertiser && !discoveryShutdownComplete) {
-    event.preventDefault();
-    if (!waitingForDiscoveryShutdown) {
-      waitingForDiscoveryShutdown = true;
-      const farewell = new Promise<void>((resolve) => setTimeout(resolve, 1_500)); // the network may never answer
-      void Promise.race([discoveryAdvertiser.dispose().catch(() => undefined), farewell]).then(() => {
-        discoveryShutdownComplete = true;
-        // Not from inside this very event: Electron would then forget that it is quitting, and stay without a window.
-        setImmediate(() => app.quit());
-      });
-    }
-  }
+  holdQuit(event);
 });
+// ffmpeg must not outlive the application, even one started while it was stopping.
+app.on("quit", killFfmpeg);
 // Windows shutdown or sign-out: never block it.
 app.on("session-end" as never, () => {
   quitting = true;

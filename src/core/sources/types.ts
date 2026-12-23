@@ -90,6 +90,8 @@ export interface MediaSourceStrategy {
   systemAudio?(): MediaStream | null;
   /** The stream to send changed while the source stays acquired (raw <-> composited): swap the senders' tracks. */
   onStreamChange?(cb: (s: MediaStream) => void): () => void;
+  /** The live begins (told before its stream is acquired) or has ended (its transport is closed). */
+  setOnAir?(on: boolean): void;
 }
 
 export interface SourceSync {

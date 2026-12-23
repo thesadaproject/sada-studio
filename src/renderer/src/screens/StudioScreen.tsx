@@ -64,6 +64,8 @@ export function StudioScreen({ kiosk }: { kiosk: KioskSnapshot }) {
   // the sound of the screen and of the page goes on. Every capture is followed, not only the preview's: a live started
   // before the preview, or a source swapped while live, opens its own, and the mute must cut that one.
   useEffect(() => composited.onRawChange((raw) => mixer.mix([raw])), [mixer, composited]);
+  // At the start of a live the microphone stays closed until the scene is known and ready.
+  useEffect(() => compositor.onMicHeldChange((held) => mixer.setHeld(held)), [mixer, compositor]);
   useEffect(() => () => mixer.dispose(), [mixer]);
   // Mute and restore apply here at once; the orchestrator mirrors the value (best effort, retries) for the web Régie.
   // One Redux store holds the Régie and the microphone for the panel, the shortcuts and the local API.

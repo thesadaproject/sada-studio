@@ -9,6 +9,8 @@ export type MuteListener = (muted: boolean) => void;
  */
 export class InputAudioMixer implements AudioMixer {
   private muted = false;
+  /** Closed by the programme (no scene known yet), whatever the operator's mute says. */
+  private held = false;
   private tracks = new Set<MediaStreamTrack>();
   private readonly listeners = new Set<MuteListener>();
 
@@ -19,11 +21,19 @@ export class InputAudioMixer implements AudioMixer {
   setMuted(muted: boolean): boolean {
     const next = Boolean(muted);
     this.muted = next;
-    for (const track of this.tracks) {
-      track.enabled = !next;
-    }
+    this.applyToTracks();
     for (const cb of this.listeners) cb(this.muted);
     return this.muted;
+  }
+
+  /** Closes the microphone without touching the mute: the operator's choice applies again when it is released. */
+  setHeld(held: boolean): void {
+    this.held = held;
+    this.applyToTracks();
+  }
+
+  private applyToTracks(): void {
+    for (const track of this.tracks) track.enabled = !this.muted && !this.held;
   }
 
   toggleMute(): boolean {
@@ -43,7 +53,7 @@ export class InputAudioMixer implements AudioMixer {
     }
     for (const stream of inputs) {
       for (const track of stream.getAudioTracks()) {
-        track.enabled = !this.muted;
+        track.enabled = !this.muted && !this.held;
         this.tracks.add(track);
       }
     }

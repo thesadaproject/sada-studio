@@ -1,6 +1,7 @@
 /** Pure decisions of the programme compositor (no DOM): what is drawn, in which order, and the transition timing. */
 import type { LiveOverlays, RegieScene, SceneKind, TransitionMode } from "../api/types";
 import type { VersePosition } from "../recitation/types";
+import { ecranFor } from "./screen-fill";
 import type { ProgramView } from "./types";
 
 /** Scenes that are a banner over the camera in the engine (`scenes.py::SCENES`, `full=False` but not the camera). */
@@ -15,6 +16,52 @@ export function programSceneKind(scene: RegieScene | undefined): SceneKind {
   if (scene.scene_kind === "camera" || scene.scene_kind === "banner" || scene.scene_kind === "full") return scene.scene_kind;
   if (!scene.kind || scene.kind === "camera") return "camera";
   return BANNER_SCENES.has(scene.id) ? "banner" : "full";
+}
+
+/** Kind of the current scene, or null when the studio cannot tell how it is drawn (the camera must then stay hidden). */
+export function knownSceneKind(view: ProgramView): SceneKind | null {
+  const id = view.scene;
+  if (view.scenes.some((s) => s.id === id)) {
+    const kind = view.sceneKind;
+    return kind === "camera" || kind === "banner" || kind === "full" ? kind : null;
+  }
+  // Scenes the server takes on its own are not always in the list (funeral prayer, tarawih).
+  if (BANNER_SCENES.has(id)) return "banner";
+  return ecranFor(id) !== null || id === "tarawih" || id.startsWith("custom:") ? "full" : null;
+}
+
+/** Drawn on air while no scene is known: a full screen without a picture, so the compositor's plain dark card. */
+const NEUTRAL: ProgramView = {
+  scene: "",
+  sceneKind: "full",
+  scenes: [],
+  overlays: {
+    qr: { visible: false, url: "", label: "", corner: "tr" },
+    banner: { visible: false, title: "", subtitle: "" },
+    logo: { visible: false },
+  },
+  micMuted: false,
+  compositing: "studio",
+};
+
+export interface OnAirProgram {
+  view: ProgramView;
+  /** The scene and its kind are known. False: the camera is hidden and the microphone closed. */
+  known: boolean;
+}
+
+/**
+ * The programme to draw during a live. The camera shows only when the live's own scene is one that shows it.
+ * - no scene known: the last one of this live (`held`) stays, so a network loss never hides the imam; else a neutral screen;
+ * - unknown kind of scene: a full screen;
+ * - full screen: drawn here even while `compositing` is "server". The server only says "studio" some seconds after
+ *   it sees this computer publish, and relays the stream untouched from then on.
+ */
+export function onAirProgram(view: ProgramView | null, held: OnAirProgram | null): OnAirProgram {
+  if (!view || view.scene === "" || view.confirmed === false) return held ?? { view: NEUTRAL, known: false };
+  const kind = knownSceneKind(view);
+  if (kind === "camera" || kind === "banner") return { view: { ...view, sceneKind: kind }, known: true };
+  return { view: { ...view, sceneKind: "full", compositing: "studio" }, known: kind !== null };
 }
 
 /** The studio composes the programme itself: it is the publisher (`compositing: "studio"`), or the setup view is open. */

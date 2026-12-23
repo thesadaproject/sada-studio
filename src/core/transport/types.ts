@@ -5,6 +5,8 @@ export interface TransportStats {
   rttMs?: number;
   /** Video frame rate actually sent. */
   fps?: number;
+  /** The encoder lowers the picture because the computer is too slow. */
+  cpuLimited?: boolean;
 }
 
 export interface ConnectOptions {

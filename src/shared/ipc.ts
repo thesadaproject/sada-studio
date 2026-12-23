@@ -1,5 +1,6 @@
 import type {
   AssetFetch,
+  LiveEventsReply,
   LiveStatus,
   MuteResponse,
   TransitionResponse,
@@ -204,7 +205,17 @@ export interface CaptionsBridge {
   onStatus(cb: (s: CaptionsStatus) => void): () => void;
 }
 
+/** Events of the live (long poll) and direct picture to the screens; the main process holds the device secret. */
+export interface LiveBridge {
+  /** One long poll (a new one gives up the previous). */
+  events(rev: number | null, direct: boolean): Promise<IpcResult<LiveEventsReply>>;
+  cancelEvents(): Promise<IpcResult<null>>;
+  /** `sdp: null`: this screen cannot be served. */
+  answerScreen(session: string, sdp: string | null): Promise<IpcResult<null>>;
+}
+
 export interface StudioBridge {
+  live: LiveBridge;
   locale: LocaleBridge;
   receiver: ReceiverBridge;
   recitation: RecitationBridge;

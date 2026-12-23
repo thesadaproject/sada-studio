@@ -21,6 +21,7 @@ export interface LiveStats {
   bitrateKbps: number;
   rttMs?: number;
   fps?: number;
+  cpuLimited?: boolean;
 }
 
 export interface SessionSnapshot {
@@ -40,6 +41,7 @@ export class BroadcastSession {
   private readonly machine: SessionMachine;
   private readonly now: () => number;
   private readonly backoff: (attempt: number) => number;
+  private readonly outgoingListeners = new Set<(s: MediaStream) => void>();
   private readonly listeners = new Set<(s: SessionSnapshot) => void>();
   private transport: Transport | null = null;
   private stream: MediaStream | null = null;
@@ -69,6 +71,18 @@ export class BroadcastSession {
   subscribe(fn: (s: SessionSnapshot) => void): () => void {
     this.listeners.add(fn);
     return () => this.listeners.delete(fn);
+  }
+
+  /** What is being broadcast (picture and processed sound), null outside a live. */
+  get outgoing(): MediaStream | null {
+    const s = this.machine.state.status;
+    return s === "live" || s === "reconnecting" ? this.stream : null;
+  }
+
+  /** The broadcast carries other tracks from now on: told once the broadcast itself has them. */
+  onOutgoingChange(fn: (s: MediaStream) => void): () => void {
+    this.outgoingListeners.add(fn);
+    return () => this.outgoingListeners.delete(fn);
   }
 
   async start(source: SourceOptions): Promise<void> {
@@ -124,6 +138,7 @@ export class BroadcastSession {
     if (!this.stream) return;
     this.stream = stream; // a reconnection then starts from the current media
     await this.transport?.replaceTracks?.(stream).catch(() => undefined);
+    if (this.stream === stream) for (const l of this.outgoingListeners) l(stream);
   }
 
   private async openTransport(stream: MediaStream): Promise<void> {
@@ -202,7 +217,7 @@ export class BroadcastSession {
       return;
     }
     if (t !== this.transport) return;
-    this.stats = { bitrateKbps: this.bitrate.sample(raw.bytesSent, this.now()), rttMs: raw.rttMs, fps: raw.fps };
+    this.stats = { bitrateKbps: this.bitrate.sample(raw.bytesSent, this.now()), rttMs: raw.rttMs, fps: raw.fps, ...(raw.cpuLimited ? { cpuLimited: true } : {}) };
     this.emit();
   }
 

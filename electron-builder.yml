@@ -38,6 +38,7 @@ mac:
   extendInfo:
     NSCameraUsageDescription: Sada Studio utilise la caméra pour diffuser les directs de la mosquée.
     NSMicrophoneUsageDescription: Sada Studio utilise le microphone pour diffuser le son des directs de la mosquée.
+    NSLocalNetworkUsageDescription: Sada Studio envoie l'image du direct aux écrans de la mosquée sur son réseau local.
   target:
     - { target: dmg, arch: [arm64, x64] }
     - { target: zip, arch: [arm64, x64] }

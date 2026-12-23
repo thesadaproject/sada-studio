@@ -53,6 +53,8 @@ It replaces OBS for mosques that use the hosted version of Sadā: nothing to con
 - **Khutba translation on this computer**: what the imam says is written down and translated into French here, once, and
   sent to the server, which shows it on the mosque's screens and keeps it for the clips; the sound never leaves the
   computer. When the computer cannot do it, the server does (see [`docs/live-captions.md`](docs/live-captions.md)).
+- **Direct picture to the mosque's screens**: TVs on the same network get the live straight from this computer, without
+  going through the internet (see [`docs/direct-screens.md`](docs/direct-screens.md)).
 - **Shortcuts and Stream Deck**: global keyboard shortcuts and a local control API (see
   [Remote control](#remote-control-shortcuts-and-stream-deck)).
 - **Receiver mode (Sada Screen)**: turn a mini-PC plugged into a TV inside the mosque into an unattended,

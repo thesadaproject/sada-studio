@@ -64,6 +64,11 @@ const bridge: StudioBridge = {
       return () => void ipcRenderer.removeListener("recitation:event", listener);
     },
   },
+  live: {
+    events: (rev, direct) => ipcRenderer.invoke("live:events", rev, direct),
+    cancelEvents: () => ipcRenderer.invoke("live:events-cancel"),
+    answerScreen: (session, sdp) => ipcRenderer.invoke("live:direct-answer", session, sdp),
+  },
   face: {
     look: (rgba) => ipcRenderer.invoke("face:look", rgba),
   },

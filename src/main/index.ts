@@ -12,6 +12,7 @@ import { ReceiverStore } from "./receiver-store";
 import { registerSources } from "./sources";
 import { registerRecitation } from "./recitation";
 import { registerFace } from "./face";
+import { registerLiveEvents } from "./live-events";
 import { registerCaptions } from "./captions";
 import { registerIpc, type Kiosk } from "./ipc";
 import { killFfmpeg, stopFfmpeg } from "./ffmpeg-io";
@@ -56,6 +57,9 @@ if (startup.autoplayWithoutGesture) {
 app.commandLine.appendSwitch("disable-renderer-backgrounding");
 app.commandLine.appendSwitch("disable-background-timer-throttling");
 app.commandLine.appendSwitch("disable-backgrounding-occluded-windows");
+// A TV of the mosque's network connects to this computer: Chromium must give it our addresses, not random `.local` names
+// that many Android boxes cannot resolve.
+app.commandLine.appendSwitch("disable-features", ["WebRtcHideLocalIpsWithMdns", app.commandLine.getSwitchValue("disable-features")].filter(Boolean).join(","));
 // Testing without hardware (CI, WSL): simulated camera and microphone, no permission prompt.
 if (startup.startStudioPipeline && process.env.SADA_STUDIO_FAKE_MEDIA === "1") {
   app.commandLine.appendSwitch("use-fake-device-for-media-stream");
@@ -73,6 +77,7 @@ let kiosk: Kiosk | null = null;
 let sources: { dispose(): void } | null = null;
 let recitation: { dispose(): void } | null = null;
 let face: { dispose(): void } | null = null;
+let liveEvents: { dispose(): void } | null = null;
 let captions: { dispose(): void } | null = null;
 let control: { dispose(): void } | null = null;
 let closeProjector: (() => void) | null = null;
@@ -274,6 +279,7 @@ function startStudioRuntime() {
     recitation = listened;
     captions = registerCaptions(() => win, kiosk, listened);
     face = registerFace(() => win, kiosk);
+    liveEvents = registerLiveEvents(() => win, kiosk);
     control = registerControl(() => win, () => kiosk, app.getPath("userData"));
     screenApproval = registerScreenApproval(kiosk, (channel, payload) => {
       for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.webContents.send(channel, payload);
@@ -300,6 +306,7 @@ function teardownStudioRuntimeForDevSwitch() {
   sources?.dispose();
   recitation?.dispose();
   face?.dispose();
+  liveEvents?.dispose();
   captions?.dispose();
   control?.dispose();
   tray?.destroy();
@@ -347,6 +354,7 @@ const holdQuit = createQuitSequence({
     { name: "sources", run: () => sources?.dispose() },
     { name: "recitation", run: () => recitation?.dispose() },
     { name: "face", run: () => face?.dispose() },
+    { name: "live events", run: () => liveEvents?.dispose() },
     { name: "captions", run: () => captions?.dispose() },
     { name: "control", run: () => control?.dispose() },
     { name: "receiver discovery", run: () => receiverIpc?.dispose() },

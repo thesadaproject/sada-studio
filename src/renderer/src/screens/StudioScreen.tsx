@@ -29,6 +29,7 @@ import { toggleMic } from "@core/regie/thunks";
 import { useLocalSources } from "../local-sources";
 import { captionsText, useCaptions } from "../captions";
 import { useMinbarFace } from "../face";
+import { useLiveEvents } from "../live-events";
 import { useRecitation } from "../recitation";
 import { RegiePanel } from "../components/RegiePanel";
 import { RegiePreviewLayer } from "../components/RegiePreviewLayer";
@@ -279,6 +280,8 @@ export function StudioScreen({ kiosk }: { kiosk: KioskSnapshot }) {
   });
   // The live is composed here: the server cannot see the minbar behind the waiting screen, this computer tells it.
   useMinbarFace({ enabled: active && localCompositing(program, false), cameraOnAir: program.sceneKind !== "full", composited });
+  // A click in the web control room shows at once, and the mosque's screens get the picture from here directly.
+  useLiveEvents({ session: live, status: state.status, store: regieStore, composed: localCompositing(program, false) && !setup.wanted, profile });
   // With the IP camera, the PC's own devices do not matter: the capture's tracks are what counts.
   const health = useHealth(
     kiosk,

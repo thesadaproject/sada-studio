@@ -1,5 +1,5 @@
 import { FRAME_BYTES } from "../core/face/yunet";
-import { normalizeBaseUrl } from "../core/api/sada-api";
+import { MAX_SDP, normalizeBaseUrl } from "../core/api/sada-api";
 import type { OverlayCorner, OverlayKind, TransitionMode } from "../core/api/types";
 import { ApiError } from "../core/errors";
 import { t } from "../core/messages";
@@ -204,6 +204,18 @@ export function parseFaceFrame(v: unknown): Uint8Array | null {
 }
 
 export const FACE_INVOKE_CHANNELS = ["face:look"] as const;
+
+/** Events of the live and answers to the screens asking for the picture directly: the studio window only. */
+export const LIVE_INVOKE_CHANNELS = ["live:events", "live:events-cancel", "live:direct-answer"] as const;
+
+/** Opaque id of a screen's direct session, as the server gave it. */
+export const isDirectSession = (v: unknown): v is string => typeof v === "string" && v !== "." && v !== ".." && v.length > 0 && v.length <= 200;
+
+/** An SDP for a screen, or null (refused); `undefined` when malformed. */
+export function parseDirectAnswer(v: unknown): string | null | undefined {
+  if (v === null) return null;
+  return typeof v === "string" && v.startsWith("v=0") && v.length <= MAX_SDP ? v : undefined;
+}
 
 /** Captions of the khutba: the studio window tells whether a live is sent, and shows how they go. */
 export const CAPTIONS_INVOKE_CHANNELS = ["captions:status", "captions:live"] as const;

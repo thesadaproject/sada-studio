@@ -29,6 +29,15 @@ export interface MockSada {
   /** Régie overlays served to the studio. */
   overlays: Record<string, Record<string, unknown>>;
   rev: number;
+  scene: string;
+  scenes: Array<Record<string, unknown>>;
+  /** The long poll of the live's events exists (false: an older server, 404). */
+  liveEvents: boolean;
+  directAvailable: boolean;
+  bump(): void;
+  setScene(id: string): void;
+  askDirect(sdp: string): Promise<{ session: string; sdp?: string; refused?: string }>;
+  closeDirect(session: string): void;
   since: string;
   heartbeats(): Array<Record<string, any>>;
   approve(userCode?: string): void;

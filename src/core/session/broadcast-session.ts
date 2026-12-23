@@ -76,6 +76,7 @@ export class BroadcastSession {
     const gen = ++this.generation;
     this.machine.send({ type: "START" });
     try {
+      this.deps.source.setOnAir?.(true);
       const stream = await this.deps.source.acquire(source);
       if (gen !== this.generation) return;
       this.stream = stream;
@@ -215,6 +216,7 @@ export class BroadcastSession {
     const t = this.transport;
     this.transport = null;
     await t?.close().catch(() => undefined);
+    this.deps.source.setOnAir?.(false);
   }
 
   private emit() {

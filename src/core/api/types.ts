@@ -164,7 +164,10 @@ export interface LiveStatus {
   reachable?: boolean;
   ok?: boolean;
   state?: string;
-  scene?: string;
+  /** Null: no scene (nothing on air). */
+  scene?: string | null;
+  /** Scene picked while nothing is on air; null during a live. */
+  preview_scene?: string | null;
   override?: boolean;
   transition?: TransitionMode;
   overlays?: LiveOverlays;

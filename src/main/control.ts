@@ -46,7 +46,7 @@ export function registerControl(getMain: () => BrowserWindow | null, getKiosk: (
       if (!target) return { ok: false, code: "unknown_scene", message: t("control.unknownScene", { scene: request.scene ?? "" }) };
     } else {
       const direction = request.action === "scene.next" ? "next" : "previous";
-      target = pickScene(ids, live.scene, direction);
+      target = pickScene(ids, live.scene ?? undefined, direction);
       if (!target) return { ok: false, code: "no_scene", message: t(direction === "next" ? "control.noNextScene" : "control.noPreviousScene") };
     }
     const c = commandFor(target);

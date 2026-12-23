@@ -127,6 +127,8 @@ export interface UseRecitationOptions {
   audioTrack: () => MediaStreamTrack | null;
   /** True when the microphone is muted (muted -> no audio pushed). */
   muted: boolean;
+  /** Someone else listens to the same sound (the captions of the khutba): keep the tap open. */
+  listening: boolean;
   compositor: StudioSceneCompositor;
   /** Mosque setting: language of the on-air subtitle. */
   translation: RecitationTranslation;
@@ -137,7 +139,7 @@ function sameVerse(a: VersePosition | null, b: VersePosition | null): boolean {
 }
 
 /** Coordinates the recitation utility worker, the AudioWorklet tap, the smoother, and the compositor's verse. */
-export function useRecitation({ demand, audioTrack, muted, compositor, translation }: UseRecitationOptions): RecitationState {
+export function useRecitation({ demand, audioTrack, muted, listening, compositor, translation }: UseRecitationOptions): RecitationState {
   const [status, setStatus] = useState<RecitationStatus>(INITIAL_RECITATION_STATUS);
   const [verse, setVerse] = useState<VersePosition | null>(null);
   const [word, setWord] = useState<RecitationPosition | null>(null);
@@ -154,6 +156,7 @@ export function useRecitation({ demand, audioTrack, muted, compositor, translati
   });
 
   const enabled = demand.track && !unsupported;
+  const tapped = enabled || listening;
   const activeVerse = enabled ? verse : null;
   const onAirWord = demand.banner && enabled ? word : null;
 
@@ -250,10 +253,10 @@ export function useRecitation({ demand, audioTrack, muted, compositor, translati
     };
   }, [enabled]);
 
-  // The AudioWorklet tap follows the audio track on air while enabled.
+  // The AudioWorklet tap follows the audio track on air while someone listens.
   useEffect(() => {
     const api = window.studio?.recitation;
-    if (!enabled || !api) return;
+    if (!tapped || !api) return;
 
     const follower = new TrackFollower<MediaStreamTrack>({
       track: () => audioTrackRef.current(),
@@ -289,7 +292,7 @@ export function useRecitation({ demand, audioTrack, muted, compositor, translati
       followerRef.current = null;
       setTapFailed(false);
     };
-  }, [enabled]);
+  }, [tapped]);
 
   // Propagate mute changes to the ref and active worklet immediately.
   useEffect(() => {

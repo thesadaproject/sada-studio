@@ -12,6 +12,7 @@ export default defineConfig({
           index: resolve("src/main/index.ts"),
           "recitation-worker": resolve("src/main/recitation-worker.ts"),
           "face-worker": resolve("src/main/face-worker.ts"),
+          "captions-worker": resolve("src/main/captions-worker.ts"),
         },
       },
     },

@@ -277,6 +277,15 @@ export const en: Strings = {
     mute: "Mute",
     unmute: "Unmute",
   },
+  captions: {
+    title: "Khutba translation",
+    downloading: "downloading the models ({p}%)",
+    starting: "getting ready…",
+    local: "done on this computer",
+    paused: "paused, microphone muted",
+    slow: "computer too busy, the server does it",
+    off: "the server does it",
+  },
   receiver: {
     badge: "Receiver",
     kicker: "Role of this computer",

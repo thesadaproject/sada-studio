@@ -71,6 +71,8 @@ export interface KioskState {
   preview: boolean;
   /** Mosque setting (`config.recitation_screens`): show live Quran recitation text on Sada Écran TVs. */
   recitationScreens: boolean;
+  /** Mosque setting (`config.captions_local`): the captions of the khutba may be made on this computer. */
+  captionsLocal: boolean;
   /** Mosque setting: language of the on-air Quran subtitle. */
   recitationTranslation: RecitationTranslation;
 }
@@ -120,6 +122,7 @@ export const INITIAL_KIOSK: KioskState = {
   live: null,
   preview: false,
   recitationScreens: false,
+  captionsLocal: false,
   recitationTranslation: "ar_fr",
 };
 
@@ -194,6 +197,7 @@ export function kioskTransition(s: KioskState, e: KioskEvent, o: KioskOptions = 
           conflict,
           preview: reply.preview === true,
           recitationScreens: reply.recitationScreens === true,
+          captionsLocal: reply.captionsLocal === true,
           recitationTranslation: reply.recitationTranslation ?? "ar_fr",
           // An answer without a (valid) profile keeps the last one: a live never changes size by accident.
           stream: sameProfile(s.stream, parseProfile(reply.config?.stream)) ?? s.stream,

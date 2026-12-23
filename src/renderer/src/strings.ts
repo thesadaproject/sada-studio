@@ -281,6 +281,15 @@ export const fr = {
     mute: "Couper le son",
     unmute: "Réactiver le son",
   },
+  captions: {
+    title: "Traduction de la khutba",
+    downloading: "téléchargement des modèles ({p} %)",
+    starting: "préparation…",
+    local: "faite sur cet ordinateur",
+    paused: "en pause, micro coupé",
+    slow: "ordinateur trop chargé, le serveur s'en occupe",
+    off: "le serveur s'en occupe",
+  },
   receiver: {
     badge: "Récepteur",
     kicker: "Rôle de cet ordinateur",

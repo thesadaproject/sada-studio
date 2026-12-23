@@ -105,6 +105,8 @@ export interface HeartbeatReply {
    * When `true`, Studio tracks recitation while publishing and posts live positions to `POST /api/v1/studio/live/recitation`.
    */
   recitationScreens?: boolean;
+  /** Mosque setting from `config.captions_local`: the captions of the khutba may be made on this computer; missing = `false`. */
+  captionsLocal?: boolean;
   /** Mosque setting from `config.recitation_translation` (language of the on-air subtitle); missing = `"ar_fr"`. */
   recitationTranslation?: RecitationTranslation;
 }

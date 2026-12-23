@@ -50,6 +50,9 @@ It replaces OBS for mosques that use the hosted version of Sadā: nothing to con
   during Tarawih and recitations (Uthmani Arabic with the recited word lit, French translation underneath if the mosque
   wants it), and can make the Quran text on the mosque's screens follow the imam
   (see [`docs/recitation.md`](docs/recitation.md)).
+- **Khutba translation on this computer**: what the imam says is written down and translated into French here, once, and
+  sent to the server, which shows it on the mosque's screens and keeps it for the clips; the sound never leaves the
+  computer. When the computer cannot do it, the server does (see [`docs/live-captions.md`](docs/live-captions.md)).
 - **Shortcuts and Stream Deck**: global keyboard shortcuts and a local control API (see
   [Remote control](#remote-control-shortcuts-and-stream-deck)).
 - **Receiver mode (Sada Screen)**: turn a mini-PC plugged into a TV inside the mosque into an unattended,
@@ -163,6 +166,13 @@ Building installers and publishing updates: [`docs/releasing.md`](docs/releasing
 - **French translation of the Quran** by Muhammad Hamidullah, fetched from the mosque's Sadā server (not shipped with
   the application).
 - **ONNX Runtime** ([`microsoft/onnxruntime`](https://github.com/microsoft/onnxruntime), MIT): local neural inference.
+- **Khutba translation** (models and `llama-server` are downloaded, not shipped with the application): NVIDIA's Arabic
+  [FastConformer](https://huggingface.co/nvidia/stt_ar_fastconformer_hybrid_large_pc_v1.0)
+  ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), ONNX export by OpenVoiceOS),
+  [Whisper](https://github.com/openai/whisper) by OpenAI (MIT), [Hy-MT2](https://huggingface.co/tencent/Hy-MT2-1.8B-GGUF)
+  by Tencent (Apache 2.0), [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (Apache 2.0),
+  [llama.cpp](https://github.com/ggml-org/llama.cpp) (MIT), and WebRTC's voice detector (BSD-3-Clause) through
+  [`@echogarden/fvad-wasm`](https://github.com/echogarden-project/fvad-wasm).
 
 ## License
 

@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer } from "electron";
+import type { CaptionsStatus } from "../core/captions/protocol";
 import type { CaptureView } from "../core/capture/settings";
 import type { BrowserSourceFrame, BrowserSourceStatus } from "../core/sources/types";
 import type { ControlRequest, ControlResult } from "../core/control/actions";
@@ -65,6 +66,18 @@ const bridge: StudioBridge = {
   },
   face: {
     look: (rgba) => ipcRenderer.invoke("face:look", rgba),
+  },
+  captions: {
+    status: () => ipcRenderer.invoke("captions:status"),
+    live: (live, muted) => {
+      if (live) ensureRecitationPort();
+      return ipcRenderer.invoke("captions:live", live, muted);
+    },
+    onStatus: (cb) => {
+      const listener = (_e: unknown, s: CaptionsStatus) => cb(s);
+      ipcRenderer.on("captions:status-changed", listener);
+      return () => void ipcRenderer.removeListener("captions:status-changed", listener);
+    },
   },
   control: {
     get: () => ipcRenderer.invoke("control:get"),

@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.9.0](https://github.com/thesadaproject/sada-studio/compare/v0.8.1...v0.9.0) (2026-12-23)
+
+
+### Features
+
+* **live:** tell the server when the imam takes place at the minbar ([#54](https://github.com/thesadaproject/sada-studio/issues/54)) ([acf2f98](https://github.com/thesadaproject/sada-studio/commit/acf2f98b0842fbef16498328ae0edb3d114b2e7c))
+* **live:** write down and translate the khutba on this computer ([#56](https://github.com/thesadaproject/sada-studio/issues/56)) ([f47c9be](https://github.com/thesadaproject/sada-studio/commit/f47c9bed4e1ada9c8f8167f92f4a71d0309ad623))
+* **screens:** send the live straight to the mosque's screens and follow the control room at once ([#58](https://github.com/thesadaproject/sada-studio/issues/58)) ([85bb50d](https://github.com/thesadaproject/sada-studio/commit/85bb50d447a5a8329809805ace2cc3f4ae6bc6d5))
+
+
+### Bug Fixes
+
+* **live:** never show the room before the scene is known ([#57](https://github.com/thesadaproject/sada-studio/issues/57)) ([fbca0fb](https://github.com/thesadaproject/sada-studio/commit/fbca0fb76d28ce6402b1b14e1ffa179e2b2b4a60))
+* **pairing:** accept http towards the local network only, for pairing and for the receiver ([#51](https://github.com/thesadaproject/sada-studio/issues/51)) ([f68df66](https://github.com/thesadaproject/sada-studio/commit/f68df66c4ca5793c4ce1d2b4def19eae762dd025))
+* the app always finishes quitting ([#55](https://github.com/thesadaproject/sada-studio/issues/55)) ([5e71ec3](https://github.com/thesadaproject/sada-studio/commit/5e71ec37c64a9d229e0d116f270cd56a567451c5))
+
 ## [0.8.1](https://github.com/thesadaproject/sada-studio/compare/v0.8.0...v0.8.1) (2026-12-12)
 
 

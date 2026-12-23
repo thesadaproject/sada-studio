@@ -12,7 +12,9 @@ import { ReceiverStore } from "./receiver-store";
 import { registerSources } from "./sources";
 import { registerRecitation } from "./recitation";
 import { registerIpc, type Kiosk } from "./ipc";
+import { killFfmpeg, stopFfmpeg } from "./ffmpeg-io";
 import { log } from "./log";
+import { createQuitSequence } from "./quit";
 import { startDiscoveryAdvertiser, type DiscoveryAdvertiser } from "./discovery-advertise";
 import { registerScreenApproval } from "./screen-approval";
 
@@ -76,8 +78,6 @@ let studioRegistered = false;
 let screenApproval: { dispose(): void } | null = null;
 let discoveryAdvertiser: DiscoveryAdvertiser | null = null;
 let quitting = false;
-let waitingForDiscoveryShutdown = false;
-let discoveryShutdownComplete = false;
 
 const iconPath = () => (app.isPackaged ? join(process.resourcesPath, "icon.png") : join(app.getAppPath(), "build/icon.png"));
 
@@ -326,27 +326,33 @@ function relaunchIntoMode(target: AppMode) {
 }
 
 app.on("second-instance", showWindow);
+const holdQuit = createQuitSequence({
+  steps: [
+    {
+      name: "capture",
+      run: () => {
+        void kiosk?.capture.dispose();
+        return stopFfmpeg();
+      },
+    },
+    { name: "sources", run: () => sources?.dispose() },
+    { name: "recitation", run: () => recitation?.dispose() },
+    { name: "control", run: () => control?.dispose() },
+    { name: "receiver discovery", run: () => receiverIpc?.dispose() },
+    { name: "receiver", run: () => receiver?.dispose() },
+    { name: "screen approval", run: () => screenApproval?.dispose() },
+    { name: "network discovery", run: () => discoveryAdvertiser?.dispose() },
+  ],
+  quit: () => app.quit(),
+  forceExit: () => app.exit(0),
+  log,
+});
 app.on("before-quit", (event) => {
   quitting = true;
-  // ffmpeg must not outlive the application.
-  void kiosk?.capture.dispose();
-  sources?.dispose();
-  recitation?.dispose();
-  control?.dispose();
-  receiverIpc?.dispose();
-  receiver?.dispose();
-  screenApproval?.dispose();
-  if (discoveryAdvertiser && !discoveryShutdownComplete) {
-    event.preventDefault();
-    if (!waitingForDiscoveryShutdown) {
-      waitingForDiscoveryShutdown = true;
-      void discoveryAdvertiser.dispose().finally(() => {
-        discoveryShutdownComplete = true;
-        app.quit();
-      });
-    }
-  }
+  holdQuit(event);
 });
+// ffmpeg must not outlive the application, even one started while it was stopping.
+app.on("quit", killFfmpeg);
 // Windows shutdown or sign-out: never block it.
 app.on("session-end" as never, () => {
   quitting = true;

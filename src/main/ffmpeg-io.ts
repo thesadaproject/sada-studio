@@ -1,4 +1,4 @@
-import { spawn, execFile } from "node:child_process";
+import { spawn, execFile, type ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -11,10 +11,42 @@ import type { AudioBackend } from "../core/capture/types";
 
 /** Node-only (no Electron import) so that the integration tests use the exact same code as the application. */
 
+/** The ffmpeg processes running now (capture, calibration). */
+const running = new Set<ChildProcess>();
+
+function track<T extends ChildProcess>(child: T): T {
+  running.add(child);
+  child.once("exit", () => running.delete(child));
+  child.once("error", () => child.pid === undefined && running.delete(child));
+  return child;
+}
+
+/** On quit: asks every ffmpeg to stop and waits for it; one that does not obey (stuck on the network) is killed. */
+export async function stopFfmpeg(graceMs = 2_000): Promise<void> {
+  const children = [...running];
+  if (children.length === 0) return;
+  const exited = Promise.all(
+    children.map((child) => new Promise<void>((resolve) => {
+      child.once("exit", () => resolve());
+      child.once("error", () => child.pid === undefined && resolve()); // could not start: no `exit`
+    })),
+  );
+  // A second signal would make ffmpeg abort instead of finishing.
+  for (const child of children) if (!child.killed) child.kill();
+  const timer = setTimeout(killFfmpeg, graceMs);
+  await exited;
+  clearTimeout(timer);
+}
+
+/** Ends every ffmpeg at once. */
+export function killFfmpeg(): void {
+  for (const child of running) child.kill("SIGKILL");
+}
+
 export const spawnFfmpeg =
   (ffmpegPath = "ffmpeg"): ProcessSpawner =>
   (args) => {
-    const child = spawn(ffmpegPath, args, { stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
+    const child = track(spawn(ffmpegPath, args, { stdio: ["ignore", "pipe", "pipe"], windowsHide: true }));
     // stdout carries the media (when the output is `pipe:1`); it must always be drained or ffmpeg would block.
     let consumed = false;
     queueMicrotask(() => !consumed && child.stdout.resume());
@@ -42,7 +74,7 @@ const CALIBRATION_GRACE_MS = 20_000;
 export const nodeCalibrationIo = (ffmpegPath = "ffmpeg"): CalibrationIo => ({
   runFfmpeg: (args) =>
     new Promise((resolve) => {
-      const child = spawn(ffmpegPath, args, { stdio: ["ignore", "ignore", "pipe"], windowsHide: true });
+      const child = track(spawn(ffmpegPath, args, { stdio: ["ignore", "ignore", "pipe"], windowsHide: true }));
       let stderr = "";
       child.stderr.on("data", (d: Buffer) => (stderr = (stderr + d.toString()).slice(-2000)));
       const timer = setTimeout(() => child.kill(), CALIBRATION_GRACE_MS + 10_000);

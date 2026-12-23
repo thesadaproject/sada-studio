@@ -3,7 +3,7 @@
  * - the mosque logo (`logo.png`, ETag), for the logo overlay;
  * - each scene's picture: the mosque's template screen rendered locally (HTML → hidden window → frame, countdown
  *   updated every second), or else the engine's picture (`scene/{id}.png`, ETag);
- * - pre-rendered for the scenes likely to come next, so taking them on air is instant.
+ * - pre-rendered for the scenes likely to come next, then for the others one by one, so taking any on air is instant.
  * The last valid picture of a scene is kept through any failure: the programme never goes black.
  *
  * DOM-free: decoding and frame sinks are injected (ImageBitmap and canvas in the app, plain objects in tests).
@@ -46,6 +46,11 @@ export interface ProgramAssetsDeps<I, S> {
   onChange?(what: "logo" | "scene", id: string): void;
 }
 
+/** Scenes kept ready besides the current and the probable next ones (a frame is 4 MB). */
+export const MAX_SPARE_SCENES = 10;
+/** A spare scene is fetched again this rarely (a page can weigh a megabyte); taking it on air refreshes it anyway. */
+export const SPARE_REFRESH_MS = 10 * 60_000;
+
 /** Revalidation of the logo: it rarely changes. */
 export const LOGO_REFRESH_MS = 5 * 60_000;
 /** A template render that failed is not retried for this long (the engine's picture is shown meanwhile). */
@@ -79,7 +84,10 @@ export class ProgramAssets<I, S> {
   private readonly rendered = new Map<string, Rendered<S>>();
   private readonly now: () => number;
   private setup = false;
-  private rendering = false;
+  /** The page being rendered: one at a time. */
+  private rendering: { id: string; done: Promise<unknown> } | null = null;
+  private readonly spareAt = new Map<string, number>();
+  private spareBusy = false;
 
   constructor(private readonly d: ProgramAssetsDeps<I, S>) {
     this.now = d.now ?? Date.now;
@@ -119,6 +127,7 @@ export class ProgramAssets<I, S> {
     this.pngs.forgetValidators();
     this.screens.forgetValidators();
     for (const r of this.rendered.values()) r.failedKey = null;
+    this.spareAt.clear();
   }
 
   logo(): I | null {
@@ -151,12 +160,13 @@ export class ProgramAssets<I, S> {
     if (this.sceneSource(id) !== null) return true;
     const screenDone = ecranFor(id) === null || this.screens.settled(id) || this.screens.failures(id) > 0;
     const pngDone = this.pngs.settled(id) || this.pngs.failures(id) > 0;
-    return screenDone && pngDone && !this.rendering;
+    return screenDone && pngDone && this.rendering?.id !== id;
   }
 
   /**
    * Housekeeping, about once a second while the studio composes: revalidates what is due, renders the template
-   * pages (current scene's countdown each second), pre-renders the probable next scenes, drops the others.
+   * pages (current scene's countdown each second), pre-renders the probable next scenes, then one spare scene
+   * per call, drops the scenes that are gone.
    * `keep`: other scenes still drawn (the outgoing scene of a transition).
    */
   tick(view: ProgramView, keep: readonly string[] = []): Promise<void> {
@@ -167,7 +177,9 @@ export class ProgramAssets<I, S> {
     for (const id of [view.scene, ...keep, ...probableNext(view.scene, ids)]) {
       if (id && !wanted.includes(id) && drawn(id)) wanted.push(id);
     }
-    const keepSet = new Set(wanted);
+    const spares = ids.filter((id) => !wanted.includes(id) && drawn(id)).slice(0, MAX_SPARE_SCENES);
+    const keepSet = new Set([...wanted, ...spares]);
+    for (const id of this.spareAt.keys()) if (!spares.includes(id)) this.spareAt.delete(id);
     this.pngs.retain(keepSet);
     this.screens.retain(keepSet);
     for (const [id, r] of this.rendered) {
@@ -179,7 +191,23 @@ export class ProgramAssets<I, S> {
     const jobs: Promise<void>[] = [];
     jobs.push(this.logoCache.refresh("logo"));
     for (const id of wanted) jobs.push(this.updateScene(id, id === view.scene));
-    return Promise.all(jobs).then(() => undefined);
+    const ready = wanted.every((id) => this.settled(id));
+    return Promise.all(jobs).then(() => (ready ? this.prepareSpare(spares) : undefined));
+  }
+
+  /** One spare scene at a time, and only once the useful ones are there: it never competes with them. */
+  private async prepareSpare(spares: readonly string[]): Promise<void> {
+    if (this.spareBusy || this.rendering) return;
+    const now = this.now();
+    const id = spares.find((s) => now - (this.spareAt.get(s) ?? -Infinity) >= SPARE_REFRESH_MS);
+    if (id === undefined) return;
+    this.spareBusy = true;
+    this.spareAt.set(id, now);
+    try {
+      await this.updateScene(id, false);
+    } finally {
+      this.spareBusy = false;
+    }
   }
 
   dispose(): void {
@@ -188,6 +216,7 @@ export class ProgramAssets<I, S> {
     this.screens.clear();
     for (const r of this.rendered.values()) r.sink.release();
     this.rendered.clear();
+    this.spareAt.clear();
   }
 
   /** Identity of a scene's page: programme (live or rehearsal), scene, version of its description. */
@@ -200,16 +229,20 @@ export class ProgramAssets<I, S> {
       await this.screens.refresh(id, current && !this.screens.settled(id));
       const entry = this.screens.get(id);
       if (entry?.screen.source === "gabarit" && entry.screen.html) {
-        const ok = await this.render(id, entry.etag, entry.screen, current);
-        if (ok) return;
+        const outcome = await this.render(id, entry.etag, entry.screen, current);
+        if (outcome !== "failed") return;
       }
     }
     // No template for this scene (or its rendering failed): the engine's picture.
     await this.pngs.refresh(id, current && !this.pngs.settled(id));
   }
 
-  /** Renders (or updates the countdown of) the template page of scene `id`; false when no valid frame is available. */
-  private async render(id: string, etag: string, screen: ScreenDescriptor, current: boolean): Promise<boolean> {
+  /**
+   * Renders (or updates the countdown of) the template page of scene `id`. "later": another page is being rendered; only
+   * the scene on air waits for its turn, the others come back at the next tick.
+   */
+  private async render(id: string, etag: string, screen: ScreenDescriptor, current: boolean): Promise<"ok" | "later" | "failed"> {
+    if (current) while (this.rendering) await this.rendering.done;
     let r = this.rendered.get(id);
     if (!r) {
       r = { sink: this.d.createSink(), docKey: null, countdown: null, failedKey: null, failedAt: 0, filled: null };
@@ -225,26 +258,28 @@ export class ProgramAssets<I, S> {
     }
     const { html, marked } = r.filled.result;
     const docKey = `${this.docPrefix(id)}${marked ? "" : (text ?? "")}`;
-    if (r.failedKey === docKey && now - r.failedAt < RENDER_RETRY_MS) return false;
+    if (r.failedKey === docKey && now - r.failedAt < RENDER_RETRY_MS) return "failed";
     const upToDate = r.docKey === docKey && (!marked || !current || r.countdown === text);
-    if (upToDate) return true;
-    if (this.rendering) return r.docKey !== null; // one render at a time; the next tick catches up
-    this.rendering = true;
+    if (upToDate) return "ok";
+    if (this.rendering) return "later";
+    const job = this.d.io.render({ key: docKey, html, transparent: screen.transparent, countdown: marked ? text : null });
+    const mine = { id, done: job.catch(() => undefined) };
+    this.rendering = mine;
     try {
-      const frame = await this.d.io.render({ key: docKey, html, transparent: screen.transparent, countdown: marked ? text : null });
-      if (this.rendered.get(id) !== r) return false;
+      const frame = await job;
+      if (this.rendered.get(id) !== r) return "later";
       r.sink.put(frame);
       r.docKey = docKey;
       r.countdown = text;
       r.failedKey = null;
       this.d.onChange?.("scene", id);
-      return true;
+      return "ok";
     } catch {
       r.failedKey = docKey;
       r.failedAt = this.now();
-      return false;
+      return "failed";
     } finally {
-      this.rendering = false;
+      if (this.rendering === mine) this.rendering = null;
     }
   }
 }

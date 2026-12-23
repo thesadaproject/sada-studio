@@ -13,6 +13,8 @@ import type {
   HealthCheck,
   HeartbeatReply,
   HeartbeatReport,
+  LiveEvents,
+  LiveEventsReply,
   LiveStatus,
   MuteResponse,
   PendingScreen,
@@ -296,6 +298,27 @@ export class SadaHttpApi implements StudioApi {
   }
 
   /**
+   * Long poll of the live's events: state changed, screens asking for the picture directly, screens gone.
+   * Answers after `waitS` seconds at most.
+   */
+  async getLiveEvents(rev: number | null, direct: boolean, waitS: number, signal?: AbortSignal): Promise<LiveEventsReply> {
+    const query = `rev=${rev ?? 0}&direct=${direct ? 1 : 0}&wait=${waitS}`;
+    const res = await this.raw("GET", `${API}/studio/live/events?${query}`, { device: true, signal, timeoutMs: (waitS + 10) * 1000 });
+    if (res.status === 404) return "unsupported";
+    if (res.status === 409) return "not_publishing";
+    return normalizeLiveEvents(await this.check(res));
+  }
+
+  /** The WebRTC answer for a screen, or `null` when this studio cannot serve it. */
+  async answerScreen(session: string, sdp: string | null): Promise<void> {
+    await this.json("POST", `${API}/studio/live/direct/${encodeURIComponent(session)}`, {
+      json: sdp === null ? { refused: "full" } : { sdp },
+      device: true,
+      timeoutMs: 5_000,
+    });
+  }
+
+  /**
    * The text of a surah for the on-air subtitle (`GET /api/v1/studio/quran/{surah}`).
    *
    * Wire contract (lives only here):
@@ -454,7 +477,7 @@ export class SadaHttpApi implements StudioApi {
   private async raw(
     method: string,
     path: string,
-    o: { base?: string; body?: BodyInit; headers?: Record<string, string>; device?: boolean; timeoutMs?: number },
+    o: { base?: string; body?: BodyInit; headers?: Record<string, string>; device?: boolean; timeoutMs?: number; signal?: AbortSignal },
   ): Promise<Response> {
     const headers: Record<string, string> = { Accept: "application/json", ...o.headers };
     let base = o.base ?? "";
@@ -465,8 +488,9 @@ export class SadaHttpApi implements StudioApi {
     }
     if (!base) throw new ApiError(0, t("api.addressMissing"));
     let res: Response;
+    const timeout = AbortSignal.timeout(o.timeoutMs ?? this.timeoutMs);
     try {
-      res = await this.doFetch(base + path, { method, headers, body: o.body, redirect: "manual", signal: AbortSignal.timeout(o.timeoutMs ?? this.timeoutMs) });
+      res = await this.doFetch(base + path, { method, headers, body: o.body, redirect: "manual", signal: o.signal ? AbortSignal.any([o.signal, timeout]) : timeout });
     } catch {
       throw new ApiError(0, t("api.unreachable"));
     }
@@ -571,6 +595,24 @@ export function normalizeReply(d: Record<string, unknown>): HeartbeatReply {
   reply.captionsLocal = cfg.captions_local === true;
   reply.recitationTranslation = cfg.recitation_translation === "ar" ? "ar" : "ar_fr";
   return reply;
+}
+
+/** Largest SDP exchanged with a screen (same bound as the server). */
+export const MAX_SDP = 64 * 1024;
+
+/** Lenient: an unusable entry is dropped, the rest of the answer still counts. */
+export function normalizeLiveEvents(d: Record<string, unknown> | null): LiveEvents {
+  const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+  const id = (v: unknown): v is string => typeof v === "string" && v.length > 0 && v.length <= 200;
+  return {
+    rev: typeof d?.rev === "number" ? d.rev : null,
+    changed: d?.changed === true,
+    offers: list(d?.offers).flatMap((o) => {
+      const { session, sdp } = (o ?? {}) as Record<string, unknown>;
+      return id(session) && typeof sdp === "string" && sdp && sdp.length <= MAX_SDP ? [{ session, sdp }] : [];
+    }),
+    closed: list(d?.closed).filter(id),
+  };
 }
 
 /** Wire surah -> application model; `null` when anything is unusable (a verse shown wrong is worse than none). */

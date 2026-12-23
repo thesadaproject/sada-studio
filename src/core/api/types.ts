@@ -206,6 +206,20 @@ export interface SetupState {
   program: boolean | null;
 }
 
+/** What the server has to tell the publishing studio (`GET /studio/live/events`, long poll). */
+export interface LiveEvents {
+  rev: number | null;
+  /** The live state moved past the `rev` the studio gave: read it now. */
+  changed: boolean;
+  /** Screens of the mosque's network asking for the picture directly (WebRTC offers, ICE already gathered). */
+  offers: { session: string; sdp: string }[];
+  /** Screens that left. */
+  closed: string[];
+}
+
+/** `not_publishing`: this device does not feed the live. `unsupported`: the server predates the route. */
+export type LiveEventsReply = LiveEvents | "not_publishing" | "unsupported";
+
 export interface RegieScene {
   id: string;
   kind: "camera" | "slate" | "custom";

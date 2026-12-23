@@ -402,7 +402,9 @@ export class StudioSceneCompositor implements SceneCompositor, OutputCompositor 
     const tr = this.transition;
     if (local && tr) {
       const now = performance.now();
-      if (tr.startedAt === null && (this.assets!.settled(view.scene) || now - tr.waitSince > TRANSITION_WAIT_MS)) tr.startedAt = now;
+      // The bare camera has no picture to wait for.
+      const ready = view.sceneKind === "camera" || this.assets!.settled(view.scene);
+      if (tr.startedAt === null && (ready || now - tr.waitSince > TRANSITION_WAIT_MS)) tr.startedAt = now;
       sceneOut = tr.fromKind;
       if (tr.startedAt === null) {
         // Waiting for the incoming picture: the previous scene stays as it was.

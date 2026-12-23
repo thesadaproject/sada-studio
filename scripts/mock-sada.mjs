@@ -6,7 +6,7 @@
 //   curl -X POST 'http://127.0.0.1:8787/__mock/approve'
 // Manual control (outside the contract): /__mock/live?type=khutba&title=… , /__mock/idle , /__mock/revoke ,
 // /__mock/conflict?on=1 , /__mock/rotate , /__mock/preview?on=1 , /__mock/verse?on=1 , /__mock/screens?on=1 (Quran text on the screens;
-// RECITATION_SCREENS=1 at launch). A minimal Régie (state, overlays) is served too, with the studio as compositor.
+// RECITATION_SCREENS=1 at launch), /__mock/scene?id=avant (a click in the web control room). A minimal Régie (state, overlays) is served too, with the studio as compositor.
 // The same engine serves the tests (tests/helpers.ts).
 import { createServer } from "node:http";
 import { pathToFileURL } from "node:url";
@@ -31,6 +31,10 @@ export async function createMockSada({ port = 0, approveAfterMs = null, codeTtlS
   let seq = 0;
   const pairings = new Map(); // device_code -> { userCode, name, expiresAt, approved, deviceId }
   const devices = new Map(); // id -> { id, secret, prevSecret, name, revoked, spoke, rotate }
+  const eventWaiters = new Set();
+  const wakeEvents = () => {
+    for (const w of eventWaiters) w();
+  };
   const mock = {
     url: "",
     requests,
@@ -61,6 +65,43 @@ export async function createMockSada({ port = 0, approveAfterMs = null, codeTtlS
       verse: { visible: false },
     },
     rev: 1,
+    /** Scene on air and the ones offered. */
+    scene: "khutba",
+    scenes: [
+      { id: "khutba", kind: "camera", label: "Direct", scene_kind: "camera" },
+      { id: "avant", kind: "slate", label: "Avant", scene_kind: "full" },
+      { id: "priere", kind: "slate", label: "Priere", scene_kind: "full" },
+      { id: "termine", kind: "slate", label: "Termine", scene_kind: "full" },
+    ],
+    /** The long poll of the live's events exists (false: an older server, 404). */
+    liveEvents: true,
+    /** Direct sessions of the screens: id -> { sdp, sent, resolve }. */
+    direct: new Map(),
+    /** `direct` of the last long poll. */
+    directAvailable: false,
+    closedScreens: [],
+    /** The state changed: whoever waits on the long poll is told. */
+    bump() {
+      mock.rev++;
+      wakeEvents();
+    },
+    setScene(id) {
+      mock.scene = id;
+      mock.bump();
+    },
+    /** A screen asks for the picture; resolves with the studio's answer body. */
+    askDirect(sdp) {
+      const session = `scr-${++seq}`;
+      return new Promise((resolve) => {
+        mock.direct.set(session, { sdp, sent: false, resolve: (a) => resolve({ session, ...a }) });
+        wakeEvents();
+      });
+    },
+    closeDirect(session) {
+      mock.direct.delete(session);
+      mock.closedScreens.push(session);
+      wakeEvents();
+    },
     /** Another publisher (OBS…) has held the stream since `since`. */
     otherPublisher: false,
     since: new Date(Date.now() - 12 * 60_000).toISOString(),
@@ -172,9 +213,10 @@ export async function createMockSada({ port = 0, approveAfterMs = null, codeTtlS
     if (path === "/__mock/idle") return mock.setIdle(), json(200, { ok: true });
     if (path === "/__mock/verse") {
       mock.overlays.verse = { visible: url.searchParams.get("on") !== "0" };
-      mock.rev++;
+      mock.bump();
       return json(200, { ok: true });
     }
+    if (path === "/__mock/scene") return mock.setScene(url.searchParams.get("id") ?? "khutba"), json(200, { ok: true });
     if (path === "/__mock/preview") return (mock.preview = url.searchParams.get("on") !== "0"), json(200, { ok: true });
     if (path === "/__mock/screens") return (mock.recitationScreens = url.searchParams.get("on") !== "0"), json(200, { ok: true });
     if (path === "/__mock/captions") return (mock.captionsLocal = url.searchParams.get("on") !== "0"), json(200, { ok: true });
@@ -278,16 +320,51 @@ export async function createMockSada({ port = 0, approveAfterMs = null, codeTtlS
       if (mock.manual) Object.assign(mock.manual, { type, title });
       return json(200, answer());
     }
-    const liveState = () => ({ reachable: true, scene: "khutba", override: false, rev: mock.rev, compositing: "studio", overlays: mock.overlays });
+    const liveState = () => ({ reachable: true, scene: mock.scene, override: mock.scene !== "khutba", transition: "fade", rev: mock.rev, compositing: "studio", overlays: mock.overlays });
     if (path === "/api/v1/studio/regie" && req.method === "GET") {
-      return json(200, { mosque: MOSQUE.name, status: liveState(), overlays: mock.overlays, scenes: [{ id: "khutba", kind: "camera", label: "Direct", scene_kind: "camera" }] });
+      return json(200, { mosque: MOSQUE.name, status: liveState(), overlays: mock.overlays, scenes: mock.scenes });
     }
     if (path === "/api/v1/studio/live/status" && req.method === "GET") return json(200, liveState());
+    if (path === "/api/v1/studio/live/command" && req.method === "POST") {
+      const { command, arg } = parsed();
+      mock.setScene(command === "scene" ? arg : "khutba");
+      return json(200, liveState());
+    }
+    if (mock.liveEvents && path === "/api/v1/studio/live/events" && req.method === "GET") {
+      if (mock.otherPublisher) return json(409, { error: "This device is not sending the live.", code: "not_publishing" });
+      const rev = Number(url.searchParams.get("rev"));
+      mock.directAvailable = url.searchParams.get("direct") === "1";
+      const events = () => ({
+        rev: mock.rev,
+        changed: mock.rev > rev,
+        offers: [...mock.direct].filter(([, s]) => !s.sent).map(([session, s]) => ((s.sent = true), { session, sdp: s.sdp })),
+        closed: mock.closedScreens.splice(0),
+      });
+      const something = () => mock.rev > rev || mock.closedScreens.length > 0 || [...mock.direct.values()].some((s) => !s.sent);
+      if (!something()) {
+        await new Promise((resolve) => {
+          const done = () => (clearTimeout(timer), eventWaiters.delete(done), resolve());
+          const timer = setTimeout(done, Math.min(25, Number(url.searchParams.get("wait"))) * 1000);
+          eventWaiters.add(done);
+          res.on("close", done);
+        });
+      }
+      if (res.destroyed) return;
+      return json(200, events());
+    }
+    const directId = /^\/api\/v1\/studio\/live\/direct\/([^/]+)$/.exec(path)?.[1];
+    if (mock.liveEvents && directId && req.method === "POST") {
+      const s = mock.direct.get(directId);
+      if (!s) return json(404, { error: "unknown session" });
+      s.resolve(parsed());
+      res.writeHead(204);
+      return res.end();
+    }
     const overlay = /^\/api\/v1\/studio\/live\/overlays\/(qr|banner|logo|verse)$/.exec(path)?.[1];
     if (overlay && req.method === "PATCH") {
       const { setup: _setup, ...patch } = parsed();
       mock.overlays[overlay] = { ...mock.overlays[overlay], ...patch };
-      mock.rev++;
+      mock.bump();
       return json(200, { ok: true, ...liveState() });
     }
     if (path === "/api/v1/studio/live/recitation" && req.method === "POST") {

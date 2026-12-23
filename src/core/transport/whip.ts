@@ -119,7 +119,7 @@ export class WhipTransport implements Transport {
       const tr = pc.addTransceiver(track, { direction: "sendonly", streams: [stream] });
       if (track.kind === "video") preferH264(tr);
     }
-    await this.limitVideo(pc, options);
+    await limitVideo(pc, options);
 
     pc.onicecandidate = (ev) => {
       if (!ev.candidate) return;
@@ -171,6 +171,7 @@ export class WhipTransport implements Transport {
       if (r.type === "outbound-rtp" && typeof r.bytesSent === "number") {
         out.bytesSent += r.bytesSent;
         if (r.kind === "video" && typeof r.framesPerSecond === "number") out.fps = r.framesPerSecond;
+        if (r.qualityLimitationReason === "cpu") out.cpuLimited = true;
       }
       if (r.type === "candidate-pair" && r.state === "succeeded" && typeof r.currentRoundTripTime === "number") {
         out.rttMs = Math.round(r.currentRoundTripTime * 1000);
@@ -255,20 +256,21 @@ export class WhipTransport implements Transport {
       check();
     });
   }
+}
 
-  private async limitVideo(pc: RTCPeerConnection, { maxVideoKbps: kbps, maxHeight, maxFps }: ConnectOptions) {
-    if (!kbps && !maxHeight && !maxFps) return;
-    for (const sender of pc.getSenders()) {
-      if (sender.track?.kind !== "video") continue;
-      const params = sender.getParameters();
-      params.encodings = params.encodings?.length ? params.encodings : [{}];
-      if (kbps) params.encodings[0].maxBitrate = kbps * 1000;
-      if (maxFps) params.encodings[0].maxFramerate = maxFps;
-      const scale = scaleDownFor(sender.track.getSettings?.().height, maxHeight);
-      if (scale) params.encodings[0].scaleResolutionDownBy = scale;
-      (params as RTCRtpSendParameters & { degradationPreference?: string }).degradationPreference = "maintain-framerate";
-      await sender.setParameters(params).catch(() => undefined);
-    }
+/** Bitrate, size and frame rate ceilings of the video senders. */
+export async function limitVideo(pc: RTCPeerConnection, { maxVideoKbps: kbps, maxHeight, maxFps }: ConnectOptions): Promise<void> {
+  if (!kbps && !maxHeight && !maxFps) return;
+  for (const sender of pc.getSenders()) {
+    if (sender.track?.kind !== "video") continue;
+    const params = sender.getParameters();
+    params.encodings = params.encodings?.length ? params.encodings : [{}];
+    if (kbps) params.encodings[0].maxBitrate = kbps * 1000;
+    if (maxFps) params.encodings[0].maxFramerate = maxFps;
+    const scale = scaleDownFor(sender.track.getSettings?.().height, maxHeight);
+    if (scale) params.encodings[0].scaleResolutionDownBy = scale;
+    (params as RTCRtpSendParameters & { degradationPreference?: string }).degradationPreference = "maintain-framerate";
+    await sender.setParameters(params).catch(() => undefined);
   }
 }
 
@@ -287,16 +289,29 @@ export function preferH264(tr: RTCRtpTransceiver): void {
   if (!caps || typeof tr.setCodecPreferences !== "function") return;
   const h264 = caps.codecs.filter((c) => c.mimeType.toLowerCase() === "video/h264");
   if (!h264.length) return;
-  // Baseline/constrained-baseline (42xxxx) with packetization-mode=1 first: the profile every decoder accepts.
-  const rank = (c: RTCRtpCodec) =>
-    (/profile-level-id=42/.test(c.sdpFmtpLine ?? "") ? 0 : 2) + (/packetization-mode=1/.test(c.sdpFmtpLine ?? "") ? 0 : 1);
-  h264.sort((a, b) => rank(a) - rank(b));
+  h264.sort((a, b) => h264Rank(a) - h264Rank(b));
   const rest = caps.codecs.filter((c) => c.mimeType.toLowerCase() !== "video/h264");
   try {
     tr.setCodecPreferences([...h264, ...rest]);
   } catch {
     /* keep the default order */
   }
+}
+
+/** Baseline/constrained-baseline (42xxxx) with packetization-mode=1 first: the profile every decoder accepts. */
+const h264Rank = (c: RTCRtpCodec) =>
+  (/profile-level-id=42/.test(c.sdpFmtpLine ?? "") ? 0 : 2) + (/packetization-mode=1/.test(c.sdpFmtpLine ?? "") ? 0 : 1);
+
+/**
+ * H.264 for the side that answers, once the answer is set: Chromium sends the first codec of the offer it received (VP8),
+ * whatever the preferences and even when its own answer leaves that codec out. Does nothing when the other side has no H.264.
+ */
+export async function sendH264(sender: RTCRtpSender): Promise<void> {
+  const params = sender.getParameters() as RTCRtpSendParameters & { encodings: (RTCRtpEncodingParameters & { codec?: RTCRtpCodec })[] };
+  const codec = (params.codecs ?? []).filter((c) => c.mimeType.toLowerCase() === "video/h264").sort((a, b) => h264Rank(a) - h264Rank(b))[0];
+  if (!codec || !params.encodings?.length) return;
+  for (const e of params.encodings) e.codec = { mimeType: codec.mimeType, clockRate: codec.clockRate, sdpFmtpLine: codec.sdpFmtpLine };
+  await sender.setParameters(params).catch(() => undefined);
 }
 
 /** Signaling errors that retrying cannot fix. */

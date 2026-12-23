@@ -1,4 +1,4 @@
-import { shell, systemPreferences } from "electron";
+import { app, shell, systemPreferences } from "electron";
 import type { ScreenAccess } from "../core/sources/types";
 import type { MediaAccess } from "../shared/ipc";
 
@@ -13,7 +13,9 @@ let pending: Promise<MediaAccess> | null = null;
  * Other systems: always granted (the permission handler of the session decides).
  */
 export function ensureMediaAccess(): Promise<MediaAccess> {
-  if (process.platform !== "darwin") return Promise.resolve({ camera: true, microphone: true });
+  // Simulated devices (testing only, see index.ts): nothing real is opened, so there is nothing to ask for.
+  const simulated = !app.isPackaged && process.env.SADA_STUDIO_FAKE_MEDIA === "1";
+  if (process.platform !== "darwin" || simulated) return Promise.resolve({ camera: true, microphone: true });
   pending ??= (async () => {
     const one = async (kind: Kind) => {
       const status = systemPreferences.getMediaAccessStatus(kind);

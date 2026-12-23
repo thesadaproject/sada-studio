@@ -1,3 +1,4 @@
+import { FRAME_BYTES } from "../core/face/yunet";
 import { normalizeBaseUrl } from "../core/api/sada-api";
 import type { OverlayCorner, OverlayKind, TransitionMode } from "../core/api/types";
 import { ApiError } from "../core/errors";
@@ -196,3 +197,10 @@ export const RECITATION_INVOKE_CHANNELS = ["recitation:status", "recitation:star
 export const RECITATION_SEND_CHANNELS = ["recitation:position", "recitation:tap-error"] as const;
 export const RECITATION_PORT_CHANNELS = ["recitation:audio-port"] as const;
 export const RECITATION_EVENT_CHANNELS = ["recitation:event"] as const;
+
+/** A picture for the face detection: exactly one 640x360 RGBA frame, or null. */
+export function parseFaceFrame(v: unknown): Uint8Array | null {
+  return v instanceof Uint8Array && v.byteLength === FRAME_BYTES ? v : null;
+}
+
+export const FACE_INVOKE_CHANNELS = ["face:look"] as const;

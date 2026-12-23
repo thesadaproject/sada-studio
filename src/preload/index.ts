@@ -63,6 +63,9 @@ const bridge: StudioBridge = {
       return () => void ipcRenderer.removeListener("recitation:event", listener);
     },
   },
+  face: {
+    look: (rgba) => ipcRenderer.invoke("face:look", rgba),
+  },
   control: {
     get: () => ipcRenderer.invoke("control:get"),
     setShortcut: (action, accelerator) => ipcRenderer.invoke("control:set-shortcut", action, accelerator),

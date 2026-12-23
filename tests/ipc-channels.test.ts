@@ -4,6 +4,7 @@ import {
   CONTROL_EVENT_CHANNELS,
   CONTROL_INVOKE_CHANNELS,
   CONTROL_SEND_CHANNELS,
+  FACE_INVOKE_CHANNELS,
   RECEIVER_EVENT_CHANNELS,
   RECEIVER_INVOKE_CHANNELS,
   RECITATION_EVENT_CHANNELS,
@@ -17,7 +18,7 @@ import {
 
 const read = (p: string) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
 const preload = read("src/preload/index.ts");
-const mainFiles = ["src/main/ipc.ts", "src/main/sources.ts", "src/main/projector.ts", "src/main/control.ts", "src/main/locale.ts", "src/main/receiver.ts", "src/main/screen-approval.ts", "src/main/recitation.ts"]
+const mainFiles = ["src/main/ipc.ts", "src/main/sources.ts", "src/main/projector.ts", "src/main/control.ts", "src/main/locale.ts", "src/main/receiver.ts", "src/main/screen-approval.ts", "src/main/recitation.ts", "src/main/face.ts"]
   .map(read)
   .join("\n");
 
@@ -38,7 +39,7 @@ describe("IPC channel whitelist", () => {
     // `handle("sources:...")` helper of sources.ts registers through ipcMain.handle.
     for (const c of all(/\bhandle\("(sources:[^"]+)"/g, mainFiles)) handled.add(c);
     // Same for the `handle<T>("control:...")` helper of control.ts, `handle("receiver:...")` of receiver.ts, and `handle("recitation:...")` of recitation.ts.
-    for (const c of all(/\bhandle(?:<[^>]*>)?\("((?:control|receiver|recitation):[^"]+)"/g, mainFiles)) handled.add(c);
+    for (const c of all(/\bhandle(?:<[^>]*>)?\("((?:control|receiver|recitation|face):[^"]+)"/g, mainFiles)) handled.add(c);
     for (const c of [...all(/ipcRenderer\.invoke\("([^"]+)"/g, preload), ...all(/ipcRenderer\.send\("([^"]+)"/g, preload)]) {
       expect(handled.has(c), `no handler for ${c}`).toBe(true);
     }
@@ -59,6 +60,11 @@ describe("IPC channel whitelist", () => {
     const control = read("src/main/control.ts");
     expect(control).toMatch(/fromMain\(e\)/);
     expect(control).not.toMatch(/getAllWindows/);
+  });
+
+  it("exposes one channel for the face detection, for the application window only", () => {
+    expect(all(/ipcRenderer\.\w+\("(face:[^"]+)"/g, preload)).toEqual([...FACE_INVOKE_CHANNELS]);
+    expect(all(/\bhandle\("(face:[^"]+)"/g, read("src/main/face.ts"))).toEqual([...FACE_INVOKE_CHANNELS]);
   });
 
   it("never exposes ipcRenderer itself", () => {

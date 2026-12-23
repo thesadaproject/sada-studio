@@ -11,6 +11,7 @@ export default defineConfig({
         input: {
           index: resolve("src/main/index.ts"),
           "recitation-worker": resolve("src/main/recitation-worker.ts"),
+          "face-worker": resolve("src/main/face-worker.ts"),
         },
       },
     },

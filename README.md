@@ -41,6 +41,11 @@ It replaces OBS for mosques that use the hosted version of Sadā: nothing to con
   the camera comes back.
 - **Local sources**: a web page (counter, donation widget) and a screen or window share, composed with the
   camera; the sound of both is mixed with the microphone, with a volume per source.
+- **The imam's arrival**: during a live the waiting screen hides the camera from the server, so the studio looks at the
+  minbar itself (YuNet, on this computer's processor, in its own process) and tells the server when the same face has
+  been standing there for a few seconds: once he begins to speak, the khutba starts without a click. Detection, never recognition: no picture is
+  kept or sent. Needs a server with `POST /studio/live/face`; not available on Intel Macs (no ONNX Runtime binary),
+  where the voice starts the khutba.
 - **Live Quran subtitles**: offline on-device recitation tracking powered by Tilawa subtitles the verse being recited
   during Tarawih and recitations (Uthmani Arabic with the recited word lit, French translation underneath if the mosque
   wants it), and can make the Quran text on the mosque's screens follow the imam
